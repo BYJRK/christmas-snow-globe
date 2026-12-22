@@ -2,17 +2,12 @@
 // lights with a shadow map each. q is the position in centimetres, with y measured from the floor.
 in vec3 q,n,base;
 flat in int k;
+// What is being painted: 0 night, 1 day, and the glow of the left (2) and right (3) half of the fire,
+// which is kept apart so that it can flicker.
+uniform int part;
 uniform vec4 lights[3*LIGHTS];
 uniform highp sampler2DArrayShadow roomShadow;
 
-float noise(vec3 p){
-  vec3 i=floor(p),f=p-i;
-  f*=f*(3.-2.*f);
-  vec2 o=vec2(0,1);
-  return mix(mix(mix(hash(i),hash(i+o.yxx),f.x),mix(hash(i+o.xyx),hash(i+o.yyx),f.x),f.y),
-    mix(mix(hash(i+o.xxy),hash(i+o.yxy),f.x),mix(hash(i+o.xyy),hash(i+1.),f.x),f.y),f.z);
-}
-float fbm(vec3 p){return .53*noise(p)+.27*noise(p*2.1+7.)+.13*noise(p*4.3+3.)+.07*noise(p*8.9+5.);}
 float band(float x,float at,float w){return smoothstep(w,w*.5,abs(x-at));}
 
 // What a polished surface sees: windows, lamps and the walls between them.
@@ -27,6 +22,7 @@ vec3 glow(vec3 p,vec3 R,vec3 at,float size){
   return vec3(1.,.62,.27)*smoothstep(size*1.5,size*.5,length(cross(R,v)))*step(0.,dot(R,v));
 }
 vec3 surroundings(vec3 p,vec3 R,float blur){
+  if(part>1)return .8*vec3(1.,.62,.4)*glow(p,R,vec3(222.,34.,-20.),24.+blur*.4);
   vec3 inv=1./(abs(R)+1e-4);
   vec3 far=(vec3(260.,120.,260.)-sign(R)*(p-vec3(0.,120.,0.)))*inv;
   float t=min(far.x,min(far.y,far.z));
@@ -39,20 +35,20 @@ vec3 surroundings(vec3 p,vec3 R,float blur){
   }
   float night=1.-day;
   c+=night*1.7*glow(p,R,vec3(-237.,124.,-68.),18.+blur*.3)+night*1.9*glow(p,R,vec3(-214.,156.,-226.),22.+blur*.3);
-  c+=(1.4-.8*day)*vec3(1.,.62,.4)*glow(p,R,vec3(222.,34.,-20.),24.+blur*.4);
   return c;
 }
 
-vec3 picture(int which,vec2 u,out float relief){
-  float strokes=fbm(vec3(u*vec2(46.,30.),float(which)))-.5;
+// G, A and B are the shared noises, see main().
+vec3 picture(int which,vec2 u,float G,float A,float B,out float relief){
+  float strokes=G-.5;
   relief=.12*strokes;
   vec2 v=u+.012*strokes;
   if(which==0){
     // A village in the snow at dusk.
     vec3 c=mix(vec3(.93,.66,.42),vec3(.27,.38,.55),smoothstep(.48,1.,v.y+.05*strokes));
-    float far=.55+.13*fbm(vec3(v.x*5.,1.,1.))+.10*abs(fract(v.x*2.3)-.5);
+    float far=.55+.13*A+.10*abs(fract(v.x*2.3)-.5);
     c=mix(c,vec3(.40,.46,.60)+.12*strokes,smoothstep(.004,-.004,v.y-far));
-    float hill=.40+.05*sin(v.x*7.)+.03*noise(vec3(v.x*9.,2.,1.));
+    float hill=.40+.05*sin(v.x*7.)+.03*B;
     c=mix(c,vec3(.84,.85,.90)-.20*smoothstep(hill,0.,v.y)*vec3(1.,.7,.3),smoothstep(.004,-.004,v.y-hill));
     for(int i=0;i<7;i++){
       float o=float(i),x=.12+.125*o+.03*sin(o*9.),y=.27+.07*sin(o*2.7),s=.045+.018*sin(o*5.);
@@ -72,14 +68,14 @@ vec3 picture(int which,vec2 u,out float relief){
   if(which==1){
     // Birches beside a frozen stream.
     vec3 c=mix(vec3(.80,.83,.84),vec3(.50,.62,.72),v.y+.2*strokes);
-    c=mix(c,vec3(.42,.47,.50),smoothstep(.60,.50,v.y+.07*fbm(vec3(v.x*14.,3.,0.)))*.7);
+    c=mix(c,vec3(.42,.47,.50),smoothstep(.60,.50,v.y+.07*A)*.7);
     c=mix(c,vec3(.93,.94,.95),smoothstep(.41,.39,v.y+.03*sin(v.x*8.)));
     float stream=abs(v.x-.52-.16*sin(v.y*8.))-.13*(.45-v.y)-.01;
     c=mix(c,vec3(.33,.46,.55)+.2*strokes,smoothstep(.01,-.01,stream)*step(v.y,.40));
     for(int i=0;i<9;i++){
       float o=float(i),x=fract(o*.31+.06)+.02*sin(v.y*5.+o),w=.007+.010*fract(o*.7),foot=.12+.27*fract(o*.53);
       float trunk=step(abs(v.x-x),w*(1.3-.6*v.y))*step(foot,v.y);
-      float bark=step(.62,noise(vec3(v.x*60.,v.y*70.,o)));
+      float bark=step(.62,B);
       c=mix(c,mix(vec3(.92,.90,.86),vec3(.22,.19,.18),bark)*(.75+.5*(v.x-x+w)/(2.*w)),trunk);
     }
     return c*(.92+.35*strokes);
@@ -148,34 +144,35 @@ void main(){
   float relief=0.,polish=0.,blur=20.,fuzz=0.,through=0.;
   float along=abs(N.x)>abs(N.z)?q.z:q.x;
   if(k==8||k==12||k==13)N=dot(N,E)<0.?-N:N;
-  if(k==25||k==26||k==27){
-    // The garden is lit by its own sky.
-    float grain=fbm(q*.05);
-    vec3 light;
-    if(k==25){
-      float up=q.y/1000.,cloud=smoothstep(.42,.70,fbm(vec3(q.xy*vec2(.0035,.008),2.)));
-      color=mix(mix(vec3(1.10,1.13,1.16),vec3(.60,.80,1.08),smoothstep(.12,.75,up)),vec3(1.28),.75*cloud);
-      vec3 dark=mix(vec3(.13,.20,.33),vec3(.035,.07,.15),smoothstep(.1,.8,up))+.04*cloud;
-      dark+=.8*step(.9985,hash(floor(vec3(q.xy*.22,1.))));
-      color=mix(dark,color,day);
-    }else{
-      float snow=k==26?1.:smoothstep(.50,.62,fbm(q*.11)+.22*N.y-.05);
-      vec3 body=mix(base*.75,vec3(.93,.95,1.),snow);
-      float sunlit=max(0.,dot(N,vec3(-.46,.72,.52)));
-      light=mix(vec3(.12,.17,.28)+vec3(.09,.12,.18)*sunlit,vec3(.62,.72,.90)+vec3(.62,.55,.42)*sunlit,day);
-      light+=(1.-day)*vec3(.62,.36,.14)*exp(-(abs(q.z)-280.)/75.);
-      color=body*light*(.9+.2*grain);
-      float mist=1.-exp(-max(0.,abs(q.z)-330.)*.0013);
-      color=mix(color,mix(vec3(.12,.18,.30),vec3(1.02,1.07,1.12),day),mist);
-    }
-    // Kept level with the window, so that the glazing bars stay straight.
-    outC=vec4(sqrt(color*.5),min(1.,distanceTo*260./max(260.,abs(q.z))/500.));
+  if(k>=25&&k<=27){
+    vec3 seen=part>1?vec3(0.):garden(q,N,base,k);
+    outC=vec4(sqrt(seen*.5),min(1.,distanceTo/500.));
     return;
   }
+  // Every material needs some noise. Only the points differ, so it is worked out once for all of them:
+  // written out in each branch, the shader takes the driver several times as long to compile.
+  float id=floor(q.x/13.),y=q.z+190.*hash(vec3(id,1.,1.)),tone=hash(vec3(id,floor(y/190.),2.));
+  vec3 g=q*.35,a=q*2.6,b=q*5.;
+  if(k==20){g=vec3(q.x*1.1+tone*40.,y*.045,tone*9.);a=vec3(q.x*7.,y*.22,tone);}
+  else if(k==21){g=vec3(q.xz*.03,4.);a=q*1.7;b=a+9.;}
+  else if(k==22){g=q*.9;a=q*1.6;}
+  else if(k==4){
+    vec3 s=abs(N.y)>.6?q.yzx:q;
+    g=vec3(s.x*.9,s.y*.055,s.z*.9);a=vec3(s.x*5.,s.y*.35,s.z*5.);
+  }else if(k==8)a=q*.35;
+  else if(k==31)a=q*.9;
+  else if(k== -2)g=q*.5;
+  else if(k==23&&q.y<92.)a=vec3(along,q.y*.3,1.)*3.;
+  else if(k>=40){
+    g=vec3(base.rg*vec2(46.,30.),float(k-40));
+    a=k==40?vec3(base.r*5.,1.,1.):vec3(base.r*14.,3.,0.);
+    b=k==40?vec3(base.r*9.,2.,1.):vec3(base.rg*vec2(60.,70.),1.);
+  }
+  float G=fbm(g),A=noise(a),B=noise(b);
   if(k==23){
     if(q.y<92.){
       color=vec3(.87,.85,.79);
-      relief=.02*noise(vec3(along,q.y*.3,1.)*3.);
+      relief=.02*A;
     }else{
       // Damask paper.
       vec2 cell=vec2(along/24.,q.y/34.);
@@ -186,78 +183,79 @@ void main(){
       float leaf=r-9.5*(.60+.40*abs(cos(a*2.5+.3)))*(1.+.25*sin(a));
       float motif=smoothstep(.35,-.35,abs(leaf)-.75)+smoothstep(.35,-.35,r-3.*(1.+.3*cos(a*4.)));
       motif+=smoothstep(.4,-.4,abs(f.x-5.*(1.-pow(abs(f.y)/17.,2.)))-.45);
-      motif=min(1.,motif);
-      color=mix(base*vec3(.86,.90,.88),base*vec3(1.13,1.13,1.08),motif)*(.96+.08*noise(q*2.6));
-      relief=.05*motif+.015*noise(q*5.);
+      motif=SPOTS?.35:min(1.,motif);
+      color=mix(base*vec3(.86,.90,.88),base*vec3(1.13,1.13,1.08),motif)*(.96+.08*A);
+      relief=.05*motif+.015*B;
       polish=.05*motif;blur=60.;
     }
   }else if(k==20){
     // Oak boards.
-    float id=floor(q.x/13.),y=q.z+190.*hash(vec3(id,1.,1.)),piece=floor(y/190.);
-    float tone=hash(vec3(id,piece,2.)),x=q.x-13.*id;
-    float grain=fbm(vec3(q.x*1.1+tone*40.,y*.045,tone*9.)),fine=noise(vec3(q.x*7.,y*.22,tone));
-    float rings=.5+.5*sin(grain*34.+x*.5);
-    color=mix(vec3(.56,.35,.20),vec3(.34,.19,.10),.55*rings+.30*fine)*(.78+.44*tone);
+    float x=q.x-13.*id,rings=.5+.5*sin(G*34.+x*.5);
+    color=mix(vec3(.56,.35,.20),vec3(.34,.19,.10),.55*rings+.30*A)*(.78+.44*tone);
     float gap=min(min(x,13.-x),min(mod(y,190.),190.-mod(y,190.)));
     color*=1.-.7*smoothstep(.32,.10,gap);
     relief=.05*smoothstep(0.,.5,gap)-.012*rings;
     polish=.34;blur=17.;
   }else if(k==21){
-    vec2 at=q.xz+.35*vec2(noise(q*1.7),noise(q*1.7+9.));
-    color=rugAt(at)*(.80+.34*noise(vec3(q.x*2.8,1.,q.z*1.2)))*(.92+.16*fbm(vec3(q.xz*.03,4.)));
-    relief=.13*noise(vec3(q.xz*2.6,1.));fuzz=.10;
+    vec2 at=q.xz+.35*vec2(A,B);
+    color=rugAt(at)*(.80+.34*A)*(.92+.16*G);
+    relief=.13*A;fuzz=.10;
   }else if(k==22){
     vec2 s=abs(N.y)>.5?q.xz:vec2(along,q.y);
     float row=floor(s.y/7.2);
     s.x+=11.*mod(row,2.);
-    float id=hash(vec3(floor(s.x/22.),row,3.));
+    float shade=hash(vec3(floor(s.x/22.),row,3.));
     vec2 f=vec2(mod(s.x,22.),mod(s.y,7.2));
-    float gap=min(min(f.x,22.-f.x),min(f.y,7.2-f.y)),solid=smoothstep(.35,.75,gap+.25*noise(q*1.6));
-    color=mix(vec3(.44,.41,.37),mix(vec3(.50,.23,.16),vec3(.36,.15,.11),id)*(.75+.5*fbm(q*.9)),solid);
-    relief=.45*solid+.12*fbm(q*1.8);
+    float gap=min(min(f.x,22.-f.x),min(f.y,7.2-f.y)),solid=smoothstep(.35,.75,gap+.25*A);
+    color=mix(vec3(.44,.41,.37),mix(vec3(.50,.23,.16),vec3(.36,.15,.11),shade)*(.75+.5*G),solid);
+    relief=.45*solid+.12*G;
     color*=mix(.73,.51,smoothstep(10.,70.,q.y));
   }else if(k==4){
-    vec3 s=abs(N.y)>.6?q.yzx:q;
-    float grain=fbm(vec3(s.x*.9,s.y*.055,s.z*.9)),fine=noise(vec3(s.x*5.,s.y*.35,s.z*5.));
-    color=base*(.72+.50*(.5+.5*sin(grain*30.))*.55+.32*fine);
-    relief=.012*fine;polish=.16;blur=26.;
+    color=base*(.72+.50*(.5+.5*sin(G*30.))*.55+.32*A);
+    relief=.012*A;polish=.16;blur=26.;
   }else if(k==12){
     float weave=sin(q.x*9.)*sin(q.y*9.)+sin(q.z*9.)*sin(q.y*9.+1.);
-    color=base*(.90+.05*weave+.16*fbm(q*.35));
-    relief=.018*weave+.10*fbm(q*.22);fuzz=.20;
+    color=base*(.90+.05*weave+.16*G);
+    relief=.018*weave+.10*G;fuzz=.20;
     if(abs(q.z)>230.)through=.55;
   }else if(k==13){
     float row=q.y*2.2,stitch=abs(sin(row+1.1*abs(sin((q.x+q.z)*1.9))));
     color=base*(.74+.34*stitch);
     relief=.16*stitch;fuzz=.30;
   }else if(k>=40){
-    color=picture(k-40,base.rg,relief);polish=.05;blur=40.;
+    color=picture(k-40,base.rg,G,A,B,relief);polish=.05;blur=40.;
   }else if(k==8){
-    color=base*(.80+.5*noise(q*.35));fuzz=.12;through=.25;
+    color=base*(.80+.5*A);fuzz=.12;through=.25;
   }else if(k== -2){polish=.24;blur=13.;
-    color*=.93+.12*fbm(q*.5);relief=.02*fbm(q*.8);
+    color*=.93+.12*G;relief=.02*G;
   }else if(k== -3){polish=.10;blur=30.;emission=base*vec3(.50,.24,.08)*(1.-.8*day);
-  }else if(k==0){color*=.97+.05*fbm(q*.35);polish=.03;blur=60.;}
+  }else if(k==0){color*=.97+.05*G;polish=.03;blur=60.;}
   // Bump from the relief.
   vec3 dx=dFdx(q),dy=dFdy(q),r1=cross(dy,N),r2=cross(N,dx);
   float det=dot(dx,r1);
   vec3 slope=sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2);
-  if(abs(det)>1e-9){
+  if(!SPOTS&&abs(det)>1e-9){
     float steep=length(slope)/abs(det);
     N=normalize(N-slope/abs(det)*min(1.,.9/max(steep,1e-4)));
   }
 
-  vec3 diffuse=mix(vec3(.085,.085,.105),vec3(.36,.37,.375),day)*(.80+.20*N.y),shine=vec3(0.);
+  bool blaze=part>1;
+  vec3 diffuse=blaze?vec3(.035,.016,.006):mix(vec3(.085,.085,.105),vec3(.36,.37,.375),day)*(.80+.20*N.y),shine=vec3(0.);
+  bool ceiling=q.y>236.;
+  if(ceiling&&!blaze)diffuse+=mix(vec3(.07,.055,.045),vec3(.36,.36,.35),day);
   vec3 from=q+N*1.1;
   for(int i=0;i<LIGHTS;i++){
     vec4 at=lights[3*i],aim=lights[3*i+1],tint=lights[3*i+2];
     if(tint.w<0.)break;
+    // The lights that stand in for the ceiling do not light the ceiling itself.
+    if(ceiling&&at.y>225.)continue;
     vec3 v=from-at.xyz;
     float z=dot(v,aim.xyz),far=length(v),facing=-dot(N,v)/far;
     bool sun=at.w>1.5;
     float wrap=max(facing,0.)+(k==8||through>0.?.35*max(0.,-facing)+.12:0.);
     if(wrap<=0.)continue;
-    float strength=sun?1.:1e4/(far*far+2600.);
+    // The fire is broad, so it does not burn out what is right in front of it.
+    float strength=sun?1.:1e4/(far*far+(blaze?9000.:2600.));
     if(at.w==1.)strength*=max(0.,z/far);
     if(sun){
       // Sunshine comes in through the south window only.
@@ -271,7 +269,7 @@ void main(){
     float seen=1.;
     if(z>NEAR&&max(abs(s.x),abs(s.y))<.995){
       float near=z-(sun?1.2:.7+.004*z);
-      seen=texture(roomShadow,vec4(s*.5+.5,tint.w,FAR/(FAR-NEAR)*(1.-NEAR/near)));
+      seen=textureGrad(roomShadow,vec4(s*.5+.5,tint.w,FAR/(FAR-NEAR)*(1.-NEAR/near)),vec2(0.),vec2(0.));
     }
     diffuse+=tint.rgb*strength*wrap*seen;
     if(polish>.02){
@@ -281,25 +279,31 @@ void main(){
     }
   }
   float rim=pow(1.-max(0.,dot(N,E)),4.);
-  vec3 R=reflect(-E,N);
+  vec3 seen=vec3(0.);
+  if(polish>0.||k==2||k==34)seen=surroundings(q,reflect(-E,N),k==2?5.:k==34?1.5:blur);
   color*=diffuse*(1.+fuzz*rim*3.);
   if(k==12&&through>0.)color+=base*day*vec3(.30,.31,.30)*smoothstep(45.,190.,q.y);
-  if(polish>0.)color+=polish*(shine+surroundings(q,R,blur)*(.25+2.2*rim)*min(1.,.35+.5*dot(diffuse,vec3(.4))));
+  if(polish>0.)color+=polish*(shine+seen*(.25+2.2*rim)*min(1.,.35+.5*dot(diffuse,vec3(.4))));
   if(k==2){
     // Metal and glass baubles.
-    vec3 seen=surroundings(q,R,5.)*(.55+.5*min(1.,dot(diffuse,vec3(.4))));
+    seen*=.55+.5*min(1.,dot(diffuse,vec3(.4)));
     color=base*(.30*diffuse+1.05*seen)+.35*rim*seen+shine*.5;
   }
-  if(k==34)color=surroundings(q,R,1.5)*.9;
-  if(k==30)color=mix(base*vec3(1.75,1.22,.66)*(.80+.35*smoothstep(170.,120.,q.y)),base*(diffuse+.12),day);
-  if(k==31){
-    // Flames are palest in the middle and near the wood.
-    bool hearth=q.x>190.&&q.y<75.;
-    float heart=pow(max(0.,dot(N,E)),1.4)*(hearth?smoothstep(62.,14.,q.y):1.);
-    color=mix(vec3(1.25,.34,.05),vec3(2.,1.55,.80),smoothstep(.08,.85,heart+.25*(noise(q*vec3(.5,.22,.5))-.5)))*mix(1.,.8,day);
+  if(k==34)color=seen*.9;
+  if(!blaze&&k==30)color=mix(base*vec3(1.75,1.22,.66)*(.80+.35*smoothstep(170.,120.,q.y)),base*(diffuse+.12),day);
+  if(blaze){
+    if(k==30||k==33)color=base*diffuse;
+    if(k==32)color=vec3(0.);
+    if(k==22&&abs(q.z+20.)<44.)color+=base*vec3(.34,.15,.06)*exp(-length(q-vec3(240.,20.,-20.))*.034);
+    emission=vec3(0.);
   }
-  if(k==32)color=base*mix(3.,1.5,day);
-  if(k==33)color=base*(mix(1.5,.75,day)+.4*diffuse);
-  if(k==22&&abs(q.z+20.)<44.)color+=(1.-.4*day)*base*vec3(1.4,.5,.14)*exp(-length(q-vec3(240.,20.,-20.))*.034);
+  if(k==31){
+    // Embers glow with the fire. Candle flames are palest in the middle.
+    bool ember=q.x>190.&&q.y<75.;
+    if(ember)color=blaze?vec3(.75,.20,.035)*(.4+1.2*A):base*.05;
+    else color=blaze?vec3(0.):mix(vec3(1.25,.34,.05),vec3(2.,1.55,.80),smoothstep(.08,.85,pow(max(0.,dot(N,E)),1.4)))*mix(1.,.8,day);
+  }
+  if(!blaze&&k==32)color=base*mix(3.,1.5,day);
+  if(!blaze&&k==33)color=base*(mix(1.5,.75,day)+.4*diffuse);
   outC=vec4(sqrt(min(color+emission,vec3(2.))*.5),min(1.,distanceTo/500.));
 }

@@ -3,8 +3,8 @@ import { abs, add, C, cross, dot, hypot, max, min, mul, PI, r, rot, S, sub, T, u
 // Vertex layout, 24 bytes: position (3 x float), normal (10-10-10-2), colour (RGBA8),
 // material id (int16) and two bytes of padding.
 export const vertexFloats = 6;
-export let vertices = new Float32Array(1500000 * vertexFloats), vertexCount = 0;
-export let indices = new Uint32Array(5000000), ic = 0;
+export let vertices = new Float32Array(1700000 * vertexFloats), vertexCount = 0;
+export let indices = new Uint32Array(5600000), ic = 0;
 let words = new Uint32Array(vertices.buffer), shorts = new Int16Array(vertices.buffer);
 export const lights = [];
 let origin = [0, 0, 0], angle = 0, scale = 1, color = 0, kind = 0;

@@ -45,9 +45,16 @@ const bounce = (color) =>
 const south = windows[1], glass = [-south.along, (south.bottom + south.top) / 2, half];
 const sunwards = unit([-.42, .52, .74]);
 
-const hearth = [half - chimneyBreast.depth - 6, 30, chimneyBreast.along];
 const tree = [treeSpot.x - 62, 95, treeSpot.z + 62];
 const lampOnTable = [-half + 23, 124, -tableLamp.along], lampOnFloor = [floorLamp.x, 155, floorLamp.z];
+
+// The fire is two lights that flicker separately, which makes the shadows sway.
+const blaze = (side) =>
+  [6, 14, 22].map((out, i) => {
+    const at = [half - chimneyBreast.depth - 6, [38, 27, 20][i], chimneyBreast.along + side * out];
+    return light(at, [-60, 30, -10], [.46, .235, .105]);
+  });
+export const firelight = [blaze(-1), blaze(1)];
 
 export const daylight = [
   ...windowLight(windows[0], [8.6, 9.2, 10]),
@@ -58,7 +65,6 @@ export const daylight = [
 export const lamplight = [
   ...cluster(lampOnTable, [40, 40, 0], [1.3, .82, .46], 5, 9, 12),
   ...cluster(lampOnFloor, [0, 20, 20], [1.35, .84, .47], 5, 10, 14),
-  ...cluster(hearth, [-60, 30, -10], [1.9, .92, .36], 5, 16, 16),
   ...cluster(tree, [0, 40, 0], [.95, .62, .34], 6, 34, 110),
   ...bounce([.62, .50, .42]),
 ];

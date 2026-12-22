@@ -6,6 +6,8 @@ import { hideStatus } from "./core/status.js";
 import { updateDaylight } from "./daylight.js";
 import "./input.js";
 import { bokeh, garlandBuffer, garlands, sky } from "./render/atmosphere.js";
+import { updateBackdrop } from "./render/backdrop.js";
+import { drawFlames, updateFire } from "./render/fire.js";
 import { geom } from "./render/materials.js";
 import { mesh } from "./render/mesh.js";
 import {
@@ -60,8 +62,10 @@ function render(ms) {
     state.speed *= Math.exp(-5 * dt);
   }
   updateDaylight(dt);
+  updateFire();
   update(dt);
   state.shake *= Math.exp(-1.33 * dt);
+  updateBackdrop();
   beginFrame();
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -72,6 +76,7 @@ function render(ms) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE);
+  drawFlames();
   bokeh();
   garlandBuffer();
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, garlands.length / 6);

@@ -3,6 +3,7 @@ import { plane, program } from "./gl.js";
 // HDR bloom, depth-dependent focus, contact shading and display transform.
 const optics = `
 uniform sampler2D sceneTex;
+uniform vec2 fire;
 uniform highp sampler2D zTex;
 float depthAt(vec2 uv){
   float d=texture(zTex,uv).r*2.-1.;
@@ -94,6 +95,8 @@ void main(){
   col+=mix(vec3(1.,.76,.46),vec3(1.,.97,.93),day)*(.74*window+.43*spec)+vec3(.69,.88,1.)*.54*vertical;
   col+=lamps(.6)*vec3(1.,.91,.76)*(.36*exp(-abs(f-.205)*60.)+.67*exp(-abs(f-.091)*76.));
   col+=mix(vec3(1.,.61,.28),vec3(.62,.74,.85),day)*edge*(.24+.21*sin(E.x*17.+E.y*8.));
+  float hearth=pow(max(0.,dot(E,normalize(vec3(5940.,-1134.,-540.)))),70.);
+  col+=lamps(.35)*(fire.x+fire.y)*hearth*(.10+.5*edge)*vec3(1.,.42,.10);
   outC=vec4(film(col)+dither(),cover);
 }`,
 );

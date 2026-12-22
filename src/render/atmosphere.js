@@ -2,13 +2,12 @@ import { gl } from "../core/canvas.js";
 import { createRandom, T } from "../core/math.js";
 import { roomLights } from "../scene/room/space.js";
 import "./alps.js";
+import { backdropView, inSight } from "./backdrop.js";
 import { buffer, plane, program } from "./gl.js";
-import "./mesh.js";
-import { roomView } from "./room.js";
 
 export const sky = program(
   plane,
-  roomView + `in vec2 u;
+  backdropView + `in vec2 u;
 uniform sampler2D alpsTex;
 float puff(vec2 p){
 vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);
@@ -49,7 +48,7 @@ col+=(1.-day)*smoothstep(0.,155.,-moon.z)*(vec3(.65,.365,.11)*exp(-10.*m)+vec3(.
 vec3 star=view(vec3(-168.,294.,178.));
 float s=length((gl_FragCoord.xy-.5*screen)/scale-(star.xy+vec2(0.,100.))/(1.-star.z/2450.))/410.;
 col+=day*smoothstep(0.,110.,-star.z)*(vec3(1.,.82,.52)*(.75*exp(-7.*s)+.3*exp(-2.4*s))+vec3(3.,2.8,2.3)*(1.-smoothstep(.055,.075,s)));
-}else col=room(unview(eye),unview(ray),0.);
+}else col=backdrop(u*.5+.5);
 outC=vec4(col,1.);}`,
 );
 // Fairy lights in the room, out of focus. Each lamp is an instanced quad.
@@ -65,16 +64,17 @@ export const garlands = roomLights.flatMap(([x, y, z, size, strength]) => [
 export const garlandBuffer = buffer(garlands, [3, 1, 1, 1]);
 for (let i = 0; i < 4; i++) gl.vertexAttribDivisor(i, 1);
 export const bokeh = program(
-  roomView + `layout(location=0)in vec3 pos;layout(location=1)in float size;layout(location=2)in float strength;layout(location=3)in float phase;
+  inSight + `layout(location=0)in vec3 pos;layout(location=1)in float size;layout(location=2)in float strength;layout(location=3)in float phase;
 out vec2 uv;out float h;out vec3 tint;
 void main(){
 vec3 q=view(pos);
 h=strength*(.96+.04*sin(t*.81+phase))*smoothstep(200.,935.,-q.z)*lamps(.22);
 tint=mix(vec3(1.,.46,.132),vec3(1.,.795,.397),.5+.5*sin(phase));
-// Lamps behind something stay dark.
-h*=smoothstep(900.,300.,length(pos)-roomDistance(pos,1.5));
 uv=vec2((gl_VertexID&1)*2-1,(gl_VertexID>>1)*2-1);
-gl_Position=proj(q);gl_Position.xy+=uv*size*3.8*scale/screen;
+gl_Position=proj(q);
+// Lamps behind something stay dark.
+h*=inSight(gl_Position.xy/gl_Position.w*.5+.5,q.z,150.,7.*scale);
+gl_Position.xy+=uv*size*3.8*scale/screen;
 }`,
   `in vec2 uv;in float h;in vec3 tint;
 void main(){

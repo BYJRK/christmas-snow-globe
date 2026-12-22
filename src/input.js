@@ -5,7 +5,7 @@ import { toggleDaylight } from "./daylight.js";
 
 const pointers = new Map();
 // A second tap within this time is a double tap; a single tap acts once it has passed.
-const doubleTapTime = 300;
+const doubleTapTime = 300, farthest = .42;
 let tapTimer = 0, doubleTap = false, pinch;
 function cancelTap() {
   clearTimeout(tapTimer);
@@ -43,7 +43,7 @@ window.onpointermove = (e) => {
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size > 1) {
-    state.zoom = max(.75, min(1.85, pinch.zoom * fingerDistance() / pinch.distance));
+    state.zoom = max(farthest, min(1.85, pinch.zoom * fingerDistance() / pinch.distance));
     resize();
     return;
   }
@@ -89,7 +89,7 @@ function orbit() {
 }
 window.onresize = resize;
 window.onwheel = (e) => {
-  state.zoom = min(1.85, max(.75, state.zoom * Math.exp(-e.deltaY * .001)));
+  state.zoom = min(1.85, max(farthest, state.zoom * Math.exp(-e.deltaY * .001)));
   resize();
 };
 window.onkeydown = (e) => {

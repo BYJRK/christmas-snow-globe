@@ -13,6 +13,13 @@ export function twinkle(x, y, z, size = 1, strength = 1) {
   roomLights.push([...transform([x, y, z]), size, strength]);
 }
 
+// A flat area cut into tiles, because light is also stored at the corners. From `o`, along a and b.
+function tiles(o, a, b, n, size, col, k) {
+  paint(col, k);
+  const count = (v) => max(1, Math.round(Math.hypot(...v) / size));
+  grid(count(b), count(a), (t, v) => [o.map((x, i) => x + a[i] * t / T + b[i] * v), n]);
+}
+
 const skirting = [[2, 0], [2, 11], [1.5, 13], [.9, 14.5], [.6, 16], [0, 16]];
 const chairRail = [[0, 0], [1, .8], [1.4, 2], [2.6, 3], [2.8, 4.4], [2, 5.2], [0, 5.2]];
 const crown = [[0, 0], [1, 0], [1.4, 1.6], [2.6, 3.2], [4.6, 5], [7, 7.4], [8, 9.4], [9.4, 10], [9.4, 12]];
@@ -21,8 +28,8 @@ const raised = [[-3.2, .2], [-2.6, 1.5], [-1.4, 1.9], [-.6, 1.2], [0, .3]];
 function wall(side, { along, width, bottom, top }) {
   against(side, 0);
   const l = along - width / 2, m = along + width / 2;
-  paint(0x7f9a8c, wallpaper);
-  const piece = (x0, x1, y0, y1) => y1 > y0 && quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [0, 0, 1]);
+  const piece = (x0, x1, y0, y1) =>
+    y1 > y0 && x1 > x0 && tiles([x0, y0, 0], [x1 - x0, 0, 0], [0, y1 - y0, 0], [0, 0, 1], 8, 0x7f9a8c, wallpaper);
   piece(-half, l, 0, height);
   piece(m, half, 0, height);
   piece(l, m, 0, bottom);
@@ -240,10 +247,9 @@ export function wreath(x, y, z, size, thick) {
 
 export function buildShell() {
   stand(0, 0);
-  paint(0x8a5a36, floorboards);
-  quad([-half, 0, -half], [half, 0, -half], [half, 0, half], [-half, 0, half], [0, 1, 0]);
-  paint(0xe6e2d8, 0);
-  quad([-half, height, -half], [half, height, -half], [half, height, half], [-half, height, half], [0, -1, 0]);
+  const across = [2 * half, 0, 0], along = [0, 0, 2 * half];
+  tiles([-half, 0, -half], across, along, [0, 1, 0], 5, 0x8a5a36, floorboards);
+  tiles([-half, height, -half], across, along, [0, -1, 0], 10, 0xe6e2d8, 0);
   const none = { along: 0, width: 0, bottom: 0, top: 0 };
   wall("north", windows[0]);
   wall("south", windows[1]);
@@ -256,7 +262,10 @@ export function buildFittings() {
   entrance(door);
   // Rug, with a fringe at both ends.
   stand(0, 0);
-  box(0, .6, 0, 330, 1.2, 410, 0x8c1f22, rug);
+  box(0, .5, 0, 330, 1, 410, 0x8c1f22, rug);
+  tiles([-165, 1.2, -205], [330, 0, 0], [0, 0, 410], [0, 1, 0], 2, 0x8c1f22, rug);
+  // Too steep below the globe for the pictures in room.js, so this part relies on the corners alone.
+  tiles([-44, 1.3, -44], [88, 0, 0], [0, 0, 88], [0, 1, 0], .55, 0x8c1f22, rug);
   for (let i = 0; i < 150; i++) {
     for (const s of [-1, 1]) {
       const x = -164 + 328 * i / 149;

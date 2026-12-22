@@ -118,15 +118,6 @@ function burningLogs() {
       6,
     );
   }
-  for (let i = 0; i < 26; i++) {
-    const x = (r() - .5) * 40, h = (20 + 24 * r()) * (1 - abs(x) / 38);
-    const base = 13 + 7 * r(), o = z + (r() - .5) * 13, turn = r() * T;
-    paint(0xffa030, fire);
-    surface(14, 10, (q, v) => {
-      const a = q * T, wide = 4.6 * S(PI * v ** .55) ** .9 * (1 - .4 * v);
-      return [x + wide * C(a) + 3.2 * v * S(v * 5 + turn), base + h * v, o + wide * .45 * S(a)];
-    });
-  }
 }
 
 function mantelpiece() {

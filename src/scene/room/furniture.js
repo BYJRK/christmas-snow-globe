@@ -28,10 +28,12 @@ function cushion(x, y, z, w, h, d, col, e = .42, k = cloth, lean = 0) {
 }
 // A scatter cushion with drawn-out corners.
 function scatterCushion(x, y, z, size, col, turn = 0, lean = -.3, shade) {
+  // Patterns are stored per vertex, so they need a finer mesh.
+  const n = shade ? 72 : 16;
   for (const side of [1, -1]) {
     sheet(
-      16,
-      16,
+      n,
+      n,
       (u, v) => {
         const a = u * 2 - 1, b = v * 2 - 1, puff = ((1 - a ** 4) * (1 - b ** 4)) ** .6;
         const pinch = 1 - .10 * (1 - abs(a * b));
@@ -103,7 +105,10 @@ function sofa() {
   }
   function snowflake(u, v) {
     const a = Math.atan2(v - .5, u - .5), d = hypot(u - .5, v - .5);
-    return d < .33 && abs(S(a * 3)) < .16 + .15 * max(0, S(d * 60)) ? 0xf1e9da : crimson;
+    const arm = Math.round(a / (PI / 3)) * PI / 3, along = d * C(a - arm), off = abs(d * S(a - arm));
+    // Six arms, each with two pairs of barbs.
+    const barb = [.16, .25].some((o) => along > o && along < o + .075 && abs(off - (along - o) * 1.2) < .014);
+    return along < .36 && (off < .015 || barb) ? 0xf1e9da : crimson;
   }
   scatterCushion(-76, 73, -2, 44, crimson, .35, -.32, tartan);
   scatterCushion(-48, 69, 6, 36, 0xe9e0cd, .1, -.4);

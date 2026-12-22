@@ -17,6 +17,8 @@ export const state = {
   // Daylight: the chosen mode, and how far the light has moved from night (0) to day (1)
   daytime: false,
   day: 0,
+  // Brightness of the left and right half of the fire, around 1
+  fire: [1, 1],
   // Rendering
   reflecting: false,
   capture: false,

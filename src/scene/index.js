@@ -11,7 +11,7 @@ import { firs, gifts, lanterns, tree } from "./layout.js";
 import { buildPedestal } from "./pedestal.js";
 import { bakeSnowSurface } from "./snowfield.js";
 import { buildSnowman } from "./snowman.js";
-import { buildTabletop } from "./tabletop.js";
+import { buildTableBase, buildTabletop } from "./tabletop.js";
 import { buildTerrain } from "./terrain.js";
 
 // Inside the globe: snow settles on these.
@@ -33,6 +33,7 @@ buildPedestal();
 // Table: a mirror, so it is left out of its own reflection.
 export const tableStart = ic;
 buildTabletop();
+buildTableBase();
 
 // Ornaments on the table, also reflected.
 export const ornamentStart = ic;

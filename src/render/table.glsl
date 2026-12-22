@@ -41,6 +41,9 @@ vec4 globeSeen(vec3 d){
 vec3 tabletop(vec3 N,vec2 dx,vec2 dy,float vis,float l,vec3 flames){
   vec4 wood=textureGrad(woodTex,boards*p.xz/2360.+.5,boards*dx/2360.,boards*dy/2360.);
   float d=length(p.xz);
+  // The grain runs along the rounded rim.
+  vec3 rimWood=textureLod(woodTex,vec2(.557+p.y/2360.,atan(p.x,p.z)*.47),1.5).rgb;
+  wood.rgb=mix(wood.rgb,rimWood,smoothstep(1096.,1109.,d));
   vec3 q=view(p),I=normalize(q-vec3(0.,-100.,2450.)),R=unview(reflect(I,N));
   R.y=abs(R.y);
   vec3 light=mix(vec3(.50,.45,.43)+vec3(1.28,.97,.66)*l,vec3(.80,.82,.86)+vec3(1.30,1.14,.92)*l,day);

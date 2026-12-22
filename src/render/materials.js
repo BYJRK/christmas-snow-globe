@@ -10,6 +10,7 @@ import {
   tableTop,
   tree,
 } from "../scene/layout.js";
+import { fireLight } from "./fire.js";
 import { program } from "./gl.js";
 import { roomView } from "./room.js";
 import tabletop from "./table.glsl?raw";
@@ -40,6 +41,7 @@ void main(){p=pos;n=view(normal);base=col;k=int(mat);vec3 q=pos;if(mirrorPass==1
 in vec3 p,n,base;flat in int k;
 uniform highp sampler2DShadow shadowTex;
 ${roomView}
+${fireLight.replace("uniform vec2 fire;\n", "")}
 ${tabletop.replace("BOARDS", boards)}
 float visibility(vec3 p){
 vec3 d=sun(p).xyz*.5+.5;float v=0.;
@@ -94,7 +96,10 @@ vec3 lampGlow=lamps(.12)*vec3(1.,.51,.16)*(${lanternGlow});
 color+=.36*lampGlow;
 bool inside=dot(p,p)<170000.;
 vec3 flames=vec3(1.,.50,.17)*(${flames})*pulse(1.,3)*lamps(.3);
-if(!inside)color+=base*flames*.8;
+if(!inside){
+flames+=.7*fireLight(p,N);
+color+=base*flames*.8;
+}
 if(k==1||k== -1){
 float shade=1.;
 if(k== -1){
@@ -128,6 +133,17 @@ color*=1.+.3*day;
 if(k==6){
 if(shell(gl_FragCoord.xy)<1.&&view(p).z<0.)discard;
 color=tabletop(N,dx,dy,vis,l,flames);
+}
+if(k== -4){
+// The table's apron, column and feet: the same walnut, in the shade of the top.
+float turn=atan(p.x,p.z),d=length(p.xz);
+vec2 grain=d>900.?vec2(.557+(p.y+600.)/2360.,turn*.42):vec2(.557+.028*sin(turn*2.),p.y/2360.);
+vec3 wood=textureLod(woodTex,grain,1.2).rgb,W=unview(N);
+float open=d>985.?1.:smoothstep(-560.,-1650.,p.y)*smoothstep(60.,420.,d+.35*(-560.-p.y));
+vec3 sides=mix(vec3(.26,.19,.12)*max(0.,-W.x)+vec3(.05,.05,.07),vec3(.40,.41,.42)*abs(W.z)+vec3(.06),day);
+color=wood*(mix(vec3(.13,.12,.135),vec3(.36,.37,.39),day)+sides)*(.22+.78*open)+wood*flames*1.3*open;
+vec3 R=unview(reflect(normalize(view(p)-vec3(0.,-100.,2450.)),N));
+color+=room(p,R,3.)*(.02+.22*rim)*open;
 }
 if(k==7){vec2 knit=p.xz-${at(snowman)};color*=.86+.13*sin(atan(knit.x,knit.y)*75.+sin(p.y*2.))+.1*noise; color+=vec3(.16,.046,.025)*rim;}
 

@@ -6,18 +6,25 @@ import header from "./common.glsl?raw";
 export const plane =
   `out vec2 u;void main(){u=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;gl_Position=vec4(u,0.,1.);}`;
 
+// Compiling takes long the first time a browser sees a shader. The driver can work on several at once,
+// as long as nobody asks for the results, so those are only read when a program is first used.
 export function program(v, f, outputs = "out vec4 outC;\n") {
-  let p = gl.createProgram();
+  let p = gl.createProgram(), u;
+  const shaders = [];
   for (let [k, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, outputs + f]]) {
     let h = gl.createShader(k);
     gl.shaderSource(h, header + src);
     gl.compileShader(h);
-    if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(h));
     gl.attachShader(p, h);
+    shaders.push(h);
   }
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
-  let u = [
+  function check() {
+    if (gl.getProgramParameter(p, gl.LINK_STATUS)) return;
+    const failed = shaders.find((h) => !gl.getShaderParameter(h, gl.COMPILE_STATUS));
+    throw Error(failed ? gl.getShaderInfoLog(failed) : gl.getProgramInfoLog(p));
+  }
+  const names = [
     "a",
     "tilt",
     "t",
@@ -33,8 +40,19 @@ export function program(v, f, outputs = "out vec4 outC;\n") {
     "mirrorZ",
     "roomTex",
     "woodTex",
-  ].map((n) => gl.getUniformLocation(p, n));
+    "fire",
+    "fireTex",
+    "litTex",
+    "roomBase",
+    "roomLeft",
+    "roomRight",
+    "roomDepth",
+  ];
   const use = () => {
+    if (!u) {
+      check();
+      u = names.map((n) => gl.getUniformLocation(p, n));
+    }
     gl.useProgram(p);
     gl.uniform1f(u[0], state.yaw);
     gl.uniform1f(u[1], state.tilt);
@@ -51,6 +69,8 @@ export function program(v, f, outputs = "out vec4 outC;\n") {
     gl.uniform1i(u[12], 5);
     gl.uniform1i(u[13], 6);
     gl.uniform1i(u[14], 7);
+    gl.uniform2f(u[15], ...state.fire);
+    for (let i = 8; i < 14; i++) gl.uniform1i(u[8 + i], i);
   };
   use.uniform = (name) => gl.getUniformLocation(p, name);
   return use;
