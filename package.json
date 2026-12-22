@@ -1,0 +1,23 @@
+{
+  "name": "christmas-snow-globe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "冬夜 · Alpine Nocturne：用原生 WebGL 2 绘制的圣诞水晶球",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "lint": "eslint .",
+    "build": "npm run lint && vite build",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

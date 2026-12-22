@@ -1,12 +1,15 @@
+import { abs, max, min } from "../core/math.js";
+import { indices, vertexFloats, vertices } from "./geometry.js";
+
 // Rasterize upward-facing surfaces once into a top-down height field.
 // Snowflakes can settle on any of the opaque objects, including the tree boughs.
 const fieldWidth = 400;
 const heights = new Float32Array(fieldWidth ** 2).fill(-227);
-function bakeSnowSurface() {
-  const X = (i) => data[i] * .5 + fieldWidth * .5;
-  const Z = (i) => data[i + 2] * .5 + fieldWidth * .5;
-  for (let j = 0; j < baseStart; j += 3) {
-    const a = 10 * indices[j], b = 10 * indices[j + 1], c = 10 * indices[j + 2];
+export function bakeSnowSurface(end) {
+  const X = (i) => vertices[i] * .5 + fieldWidth * .5;
+  const Z = (i) => vertices[i + 2] * .5 + fieldWidth * .5;
+  for (let j = 0; j < end; j += 3) {
+    const [a, b, c] = [j, j + 1, j + 2].map((k) => indices[k] * vertexFloats);
     const ax = X(a), az = Z(a), bx = X(b), bz = Z(b), cx = X(c), cz = Z(c);
     const det = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
     if (abs(det) < .05) continue;
@@ -20,14 +23,14 @@ function bakeSnowSurface() {
           const index = z * fieldWidth + x;
           heights[index] = max(
             heights[index],
-            (1 - u - v) * data[a + 1] + u * data[b + 1] + v * data[c + 1],
+            (1 - u - v) * vertices[a + 1] + u * vertices[b + 1] + v * vertices[c + 1],
           );
         }
       }
     }
   }
 }
-bakeSnowSurface();
-function floorHeight(x, z) {
+
+export function floorHeight(x, z) {
   return heights[Math.round(z * .5 + 200) * fieldWidth + Math.round(x * .5 + 200)] ?? -227;
 }

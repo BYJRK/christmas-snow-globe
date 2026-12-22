@@ -1,21 +1,8 @@
-// A continuous drift with a rolled edge, sitting just inside the globe.
-function drift(a, u) {
-  const d = u * 306, fade = u ** 3 * (1 - u ** 15);
-  return -12 * u * u + fade * (6 * S(a * 9 + u * 5) + 3 * C(a * 19 - u * 8) + 4 * S(a * 6)) -
-    43 * u ** 20;
-}
-paint(snow, -1);
-grid(42, 180, (a, u) => {
-  const d = 306 * u, slope = (drift(a, u + .001) - drift(a, u - .001)) / .612;
-  const side = (drift(a + .002, u) - drift(a - .002, u)) / (.004 * d + .001);
-  return [
-    [d * S(a), drift(a, u), d * C(a)],
-    unit([-slope * S(a) - side * C(a), 1, -slope * C(a) + side * S(a)]),
-  ];
-});
-lathe([[284, -74], [298, -66], [306, -55]], snow, 1);
+import { add, C, max, min, mul, PI, r, reseed, S, sqrt, T, unit } from "../core/math.js";
+import { ball, bulb, gold, grid, ground, paint, place, rod, snow, surface, tri } from "./geometry.js";
 
-function fir(x, z, h, w, festive = false) {
+export function buildFir({ seed, x, z, height: h, width: w, festive = false }) {
+  reseed(seed);
   place(x, ground - 9, z);
   rod([0, -7, 0], [0, h, 0], 10, 1, 0x482618);
   const tiers = festive ? 8 : 7;
@@ -81,7 +68,7 @@ function fir(x, z, h, w, festive = false) {
     if (festive) {
       let prev;
       for (let k = 0; k <= 96; k++) {
-        const a = k * T / 96 + j * .81, d = width * .968 + 1.7 * S(a * 6);
+        const a = k * T / 96 + j * .81, d = width * 1.025 + 1.5 + 1.7 * S(a * 6);
         let p = [C(a) * d, y + 5 + step * .191 * C(4 * a + j), S(a) * d];
         if (prev) rod(prev, p, 1.05, 1.05, gold, 2, 5);
         prev = p;
@@ -96,15 +83,14 @@ function fir(x, z, h, w, festive = false) {
   }
 
   // Snow stays on the leader and forms a cap above the last whorl.
-  lathe(
-    [[0, h * .80], [w * .192, h * .865], [w * .18, h * .89], [w * .126, h * .94], [
-      w * .095,
-      h * .985,
-    ], [0, h * 1.022]],
-    snow,
-    1,
-    15,
-  );
+  const cap = [[0, .80], [.192, .865], [.18, .89], [.126, .94], [.095, .985], [0, 1.022]];
+  paint(snow, 1);
+  surface(25, 20, (q, v) => {
+    const a = q * T, k = min(4, Math.floor(v * 5)), u = v * 5 - k, [w0, y0] = cap[k], [w1, y1] = cap[k + 1];
+    const lump = 1.24 + .13 * S(2 * a + x) + .1 * S(3 * a + 7 * v + z) + .06 * S(5 * a - 9 * v);
+    const d = w * (w0 + (w1 - w0) * u) * lump;
+    return [d * C(a), h * (y0 + (y1 - y0) * u) + .05 * d * S(3 * a + z), d * S(a)];
+  });
   for (let j = 0; j < 3; j++) {
     for (let i = 0; i < 9; i++) {
       let a = i * T / 9 + j * 1.8, y = h * (.978 - j * .047), d = w * (.132 + .064 * j);
@@ -112,7 +98,7 @@ function fir(x, z, h, w, festive = false) {
         [0, y + 6, 0],
         [d * C(a), y - .064 * h + S(i * 7) * 3, d * S(a)],
         d * .396,
-        2.2,
+        .5,
         snow,
         1,
         8,
@@ -135,9 +121,3 @@ function fir(x, z, h, w, festive = false) {
     bulb(0, y, 0, 9, 2);
   }
 }
-fir(-244, -95, 316, 62);
-fir(-84, -228, 254, 72);
-fir(116, -213, 261, 62);
-fir(241, -86, 224, 58);
-fir(-248, 68, 181, 45);
-fir(151, 10, 455, 126, true);

@@ -1,0 +1,133 @@
+body {
+  margin: 0;
+  background: #041216;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+main {
+  position: fixed;
+  inset: 0;
+  cursor: grab;
+  overflow: hidden;
+}
+
+main:active {
+  cursor: grabbing;
+}
+
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  opacity: 0;
+  transition: opacity .6s;
+}
+
+.ready canvas {
+  opacity: 1;
+}
+
+#status {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  height: 1.5em;
+  text-align: center;
+  color: #ffe7bb;
+  font: 15px/1.5 system-ui;
+  letter-spacing: 2px;
+  pointer-events: none;
+  transition: opacity .6s;
+}
+
+.ready #status {
+  opacity: 0;
+}
+
+footer {
+  position: absolute;
+  bottom: 2.4%;
+  width: 100%;
+  text-align: center;
+  color: #ffe7bb;
+  font: 13px system-ui;
+  letter-spacing: 2px;
+  text-shadow: 0 1px 6px #000;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.ready footer {
+  animation: fade 8s forwards;
+}
+
+#daylight {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 44px;
+  height: 44px;
+  padding: 11px;
+  border: 1px solid #ffe7bb40;
+  border-radius: 50%;
+  background: #0a1a2466;
+  color: #ffe7bb;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .6s, background .3s;
+}
+
+.ready #daylight {
+  opacity: .8;
+  pointer-events: auto;
+}
+
+.ready #daylight:hover,
+.ready #daylight:focus-visible {
+  opacity: 1;
+  background: #0a1a24a6;
+}
+
+#daylight:focus-visible {
+  outline: 2px solid #ffe7bb;
+  outline-offset: 3px;
+}
+
+#daylight svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.day .sun,
+main:not(.day) .moon {
+  display: none;
+}
+
+@keyframes fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  footer {
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+
+  footer span {
+    display: none;
+  }
+}
