@@ -1,0 +1,1524 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>冬夜 · Alpine Nocturne</title>
+<style>
+body{margin:0;background:#041216;overflow:hidden;touch-action:none;user-select:none}
+main{position:fixed;inset:0;cursor:grab;overflow:hidden}main:active{cursor:grabbing}
+
+canvas{display:block;width:100vw;height:100vh}
+footer{position:absolute;bottom:2.4%;width:100%;text-align:center;color:#ffe7bb;font:13px system-ui;letter-spacing:2px;text-shadow:0 1px 6px #000;pointer-events:none;animation:fade 8s forwards}
+@keyframes fade{60%{opacity:1}100%{opacity:0}}
+@media (max-width:600px){footer{font-size:11px;letter-spacing:1px}footer span{display:none}}</style><main id=scene><canvas id=world aria-label="可环视的雪山小屋圣诞水晶球"></canvas><footer>拖动环视　·　轻触扬雪　·　双击自动旋转<span>　·　P 保存画面</span></footer></main>
+<script>
+// primitives
+const $ = (id) => document.getElementById(id),
+  canvas = $("world"),
+  gl = canvas.getContext("webgl2", { alpha: false, antialias: true });
+let scale = 1, zoom = 1;
+function resize() {
+  let d = Math.min(2, devicePixelRatio * 1.65, Math.sqrt(3900000 / (innerWidth * innerHeight)));
+  if (
+    canvas.width !== Math.floor(innerWidth * d) || canvas.height !== Math.floor(innerHeight * d)
+  ) {
+    canvas.width = innerWidth * d;
+    canvas.height = innerHeight * d;
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  scale = Math.min(canvas.width / 945, canvas.height / 1120) * zoom;
+}
+onresize = resize;
+onwheel = (e) => {
+  zoom = Math.min(1.85, Math.max(.75, zoom * Math.exp(-e.deltaY * .001)));
+  resize();
+};
+
+if (!gl) {
+  document.querySelector("footer").textContent = "请启用 WebGL 2 硬件加速以旋转场景";
+  document.querySelector("footer").style.animation = "none";
+  throw Error("WebGL2");
+}
+const { sin: S, cos: C, PI, sqrt, abs, min, max, hypot } = Math, T = PI * 2;
+let seed = 143, r = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+const add = (a, b) => a.map((x, i) => x + b[i]),
+  sub = (a, b) => a.map((x, i) => x - b[i]),
+  mul = (a, k) => a.map((x) => x * k),
+  unit = (a) => mul(a, 1 / (hypot(...a) || 1)),
+  cross = ([x, y, z], [a, b, c]) => [y * c - z * b, z * a - x * c, x * b - y * a];
+const rot = ([x, y, z], a) => [x * C(a) + z * S(a), y, z * C(a) - x * S(a)];
+let origin = [0, 0, 0],
+  angle = 0,
+  transform = (p) => add(origin, rot(p, angle)),
+  indices = new Uint32Array(2100000),
+  ic = 0,
+  data = new Float32Array(9800000),
+  lights = [],
+  color = 0,
+  kind = 0;
+const snow = 0xe9f2ff, gold = 0xffb845, red = 0xa60d1c, brown = 0x623019, pine = 0x104839;
+function paint(v, k = 0) {
+  color = [(v >> 16) / 255, (v >> 8 & 255) / 255, (v & 255) / 255];
+  kind = k;
+}
+let cursor = 0;
+function vert(p, n, index = true) {
+  if (index) indices[ic++] = cursor / 10;
+  let q = transform(p), b = rot(n, angle);
+  data.set(q, cursor);
+  data.set(b, cursor + 3);
+  data.set(color, cursor + 6);
+  data[cursor + 9] = kind;
+  cursor += 10;
+}
+function tri(a, b, c, n) {
+  n = n || unit(cross(sub(b, a), sub(c, a)));
+  vert(a, n);
+  vert(b, n);
+  vert(c, n);
+}
+function quad(a, b, c, d, n) {
+  tri(a, b, c, n);
+  tri(c, d, a, n);
+}
+function box(x, y, z, w, h, d, col, k = 0, tilt = 0) {
+  paint(col, k);
+  let p = Array.from({ length: 8 }, (_, i) => {
+    let u = i & 1 ? w / 2 : -w / 2, v = i & 2 ? h / 2 : -h / 2;
+    return [x + u * C(tilt) - v * S(tilt), y + u * S(tilt) + v * C(tilt), z + (i & 4 ? d : -d) / 2];
+  });
+  for (
+    let [a, b, c, e] of [[4, 5, 7, 6], [1, 0, 2, 3], [0, 4, 6, 2], [5, 1, 3, 7], [2, 6, 7, 3], [
+      0,
+      1,
+      5,
+      4,
+    ]]
+  ) quad(p[a], p[b], p[c], p[e]);
+}
+function grid(rows, cols, fn) {
+  let first = cursor / 10;
+  for (let j = 0; j <= rows; j++) {
+    for (let i = 0; i <= cols; i++) {
+      let [p, n] = fn(i / cols * T, j / rows);
+      vert(p, n, false);
+      if (j && i) {
+        let m = first + j * (cols + 1) + i;
+        indices[ic++] = m - cols - 2;
+        indices[ic++] = m - cols - 1;
+        indices[ic++] = m;
+        indices[ic++] = m;
+        indices[ic++] = m - 1;
+        indices[ic++] = m - cols - 2;
+      }
+    }
+  }
+}
+function ball(x, y, z, w, h, d, col, k = 0, n = 10) {
+  paint(col, k);
+  grid(n >> 1, n, (a, b) => {
+    let t = (b - .5) * PI, u = C(t) * C(a), v = S(t), l = C(t) * S(a);
+    return [[x + u * w, y + v * h, z + l * d], unit([u / w, v / h, l / d])];
+  });
+}
+function rod(a, b, u, v, col, k = 0, n = 8) {
+  paint(col, k);
+  let axis = unit(sub(b, a)),
+    e = unit(cross(axis, abs(axis[1]) > .94 ? [1, 0, 0] : [0, 1, 0])),
+    f = cross(axis, e),
+    s = mul(axis, (u - v) / hypot(...sub(a, b)));
+  grid(1, n, (t, j) => {
+    let radial = add(mul(e, C(t)), mul(f, S(t)));
+    return [add(j ? b : a, mul(radial, j ? v : u)), unit(add(radial, s))];
+  });
+}
+function bulb(x, y, z, size = 3, type = 0) {
+  let phase = r() * T;
+  ball(x, y, z, size, size, size, 0xffde83, 10 + type * 1000 + Math.floor(phase * 100), 8);
+  lights.push(...transform([x, y, z]), size * 10, phase, type);
+}
+function place(x, y, z, a = 0) {
+  origin = [x, y, z];
+  angle = a;
+}
+const ground = -212;
+place(0, ground, 0);
+
+resize();
+function lathe(profile, col, k = 0, n = 128) {
+  paint(col, k);
+  for (let i = 1; i < profile.length; i++) {
+    let [w, y] = profile[i - 1], [W, Y] = profile[i], u = unit([Y - y, w - W]);
+    grid(
+      1,
+      n,
+      (
+        a,
+        b,
+      ) => [[S(a) * (b ? W : w), b ? Y : y, C(a) * (b ? W : w)], [u[0] * S(a), u[1], u[0] * C(a)]],
+    );
+  }
+}
+function ring(y, w, d, col, k = 2, n = 120) {
+  paint(col, k);
+  grid(10, n, (a, b) => {
+    let q = b * T, l = w + C(q) * d;
+    return [[S(a) * l, y + S(q) * d, C(a) * l], [S(a) * C(q), S(q), C(a) * C(q)]];
+  });
+}
+
+// forest
+// A continuous drift with a rolled edge, sitting just inside the globe.
+function drift(a, u) {
+  const d = u * 306, fade = u ** 3 * (1 - u ** 15);
+  return -12 * u * u + fade * (6 * S(a * 9 + u * 5) + 3 * C(a * 19 - u * 8) + 4 * S(a * 6)) -
+    43 * u ** 20;
+}
+paint(snow, -1);
+grid(42, 180, (a, u) => {
+  const d = 306 * u, slope = (drift(a, u + .001) - drift(a, u - .001)) / .612;
+  const side = (drift(a + .002, u) - drift(a - .002, u)) / (.004 * d + .001);
+  return [
+    [d * S(a), drift(a, u), d * C(a)],
+    unit([-slope * S(a) - side * C(a), 1, -slope * C(a) + side * S(a)]),
+  ];
+});
+lathe([[284, -74], [298, -66], [306, -55]], snow, 1);
+
+function fir(x, z, h, w, festive = false) {
+  place(x, ground - 9, z);
+  rod([0, -7, 0], [0, h, 0], 10, 1, 0x482618);
+  const tiers = festive ? 8 : 7;
+  for (let j = 0; j < tiers; j++) {
+    const q = j / tiers,
+      y = h * (.117 + q * .86),
+      width = w * (1 - .94 * q),
+      step = .86 * h / tiers;
+    const count = Math.ceil((festive ? 22 : 15) * (1 - q * .53));
+    rod([0, y - 4, 0], [0, min(h, y + step * 1.79), 0], width * .55, 1, 0x11342e, 8, 18);
+    for (let i = 0; i < count; i++) {
+      const a = (i + r() * .39) * T / count + j * 1.94,
+        l = width * (.87 + r() * .19),
+        b = l * 3.87 / count;
+      const low = y - step * (.02 + r() * .28), high = min(h * .96, y + step * 1.21);
+      // Curved bough, drooping outer shoots and a tapered snow cap
+      function point(u, side = 0, dy = 0) {
+        let d = l * (.11 + .89 * u);
+        return [
+          d * C(a) - side * S(a),
+          high + (low - high) * u ** .84 + dy,
+          d * S(a) + side * C(a),
+        ];
+      }
+      const shade = [0x104634, 0x185640, 0x0a3d32, 0x1b5138][i % 4];
+      rod(point(0), point(1), b * 1.08, 1, shade, 8, 7);
+      for (let k = 0; k < 10; k++) {
+        const u = .2 + k * .078, side = k % 2 ? 1 : -1;
+        let p = point(u), tip = point(u + .116, side * b * (1.25 - u * .56), -b * .37);
+        rod(p, tip, b * .51, .15, shade, 8, 5);
+        for (let m = 0; m < 7; m++) {
+          let v = r(), base = add(mul(p, 1 - v), mul(tip, v));
+          let leaf = point(
+            u + .12 * v + .06 + r() * .1,
+            side * b * (v + .38 + r() * .55),
+            -b * (.19 + r() * .86),
+          );
+          paint(m % 2 ? 0x287056 : 0x124734, 8);
+          tri(add(base, [1.15, 0, .7]), leaf, add(base, [-1.15, 0, -.7]), [
+            C(a) * .7,
+            .7,
+            S(a) * .7,
+          ]);
+        }
+      }
+      const end = festive ? .72 + .2 * r() : .87 + .14 * r(), phase = r() * T;
+      paint(snow, 1);
+      grid(9, 10, (t, v) => {
+        let u = .012 + v * end;
+        const size = b * (1.06 - .48 * v) * sqrt(max(.002, 1 - v ** 8)) *
+          (1 + .075 * C(14 * v + phase) + .058 * S(3 * t + v * 15));
+        let p = point(u, size * C(t), size * .64 * S(t) + b * (.89 - .26 * v));
+        return [
+          p,
+          unit([
+            -S(a) * C(t) + C(a) * (.65 * S(t) + v ** 9),
+            1.46 * S(t),
+            C(a) * C(t) + S(a) * (.65 * S(t) + v ** 9),
+          ]),
+        ];
+      });
+    }
+    if (festive) {
+      let prev;
+      for (let k = 0; k <= 96; k++) {
+        const a = k * T / 96 + j * .81, d = width * .968 + 1.7 * S(a * 6);
+        let p = [C(a) * d, y + 5 + step * .191 * C(4 * a + j), S(a) * d];
+        if (prev) rod(prev, p, 1.05, 1.05, gold, 2, 5);
+        prev = p;
+        if (k < 96 && k % 4 === 0) bulb(...p, 3.1, 1);
+        if (k % 12 === 6) {
+          let [x, y, z] = p, R = (8.8 + r() * 3.5) * (1 - q * .35);
+          rod(p, [x, y - 6, z], 1.9, 2.6, gold, 2, 8);
+          ball(x, y - 5 - R, z, R, R * 1.04, R, (k / 12 + j) % 3 < 1 ? 0xc00922 : gold, 2, 22);
+        }
+      }
+    }
+  }
+
+  // Snow stays on the leader and forms a cap above the last whorl.
+  lathe(
+    [[0, h * .80], [w * .192, h * .865], [w * .18, h * .89], [w * .126, h * .94], [
+      w * .095,
+      h * .985,
+    ], [0, h * 1.022]],
+    snow,
+    1,
+    15,
+  );
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < 9; i++) {
+      let a = i * T / 9 + j * 1.8, y = h * (.978 - j * .047), d = w * (.132 + .064 * j);
+      rod(
+        [0, y + 6, 0],
+        [d * C(a), y - .064 * h + S(i * 7) * 3, d * S(a)],
+        d * .396,
+        2.2,
+        snow,
+        1,
+        8,
+      );
+    }
+  }
+  if (festive) {
+    const y = h + 6;
+    const vertex = (j) => {
+      let a = j * PI / 5, l = j % 2 ? 16 : 39;
+      return [S(a) * l, y + C(a) * l, 0];
+    };
+    for (let face of [-1, 1]) {
+      for (let i = 0; i < 10; i++) {
+        paint(i % 2 ? 0xf08010 : 0xffdf62, 3);
+        tri(vertex(i), vertex(i + 1), [0, y, face * 12]);
+        rod(vertex(i), vertex(i + 1), 1, 1, gold, 2, 5);
+      }
+    }
+    bulb(0, y, 0, 9, 2);
+  }
+}
+fir(-244, -95, 316, 62);
+fir(-84, -228, 254, 72);
+fir(116, -213, 261, 62);
+fir(241, -86, 224, 58);
+fir(-248, 68, 181, 45);
+fir(151, 10, 455, 126, true);
+
+// village
+// Chalet and its woodwork
+let A = -.21, X = -104, Z = -17;
+place(X, ground - 5, Z, A);
+for (let i = 0; i < 13; i++) box(0, 6 + i * 12, 0, 205, 12.1, 172, i % 2 ? 0x974c23 : 0x87411f, 4);
+for (let s of [-1, 1]) {
+  for (let j of [-1, 1]) box(s * 98, 79, j * 84, 12, 162, 12, brown, 4);
+  paint(0x8e4221, 4);
+  tri([-103, 153, s * 86], [103, 153, s * 86], [0, 294, s * 86], [0, 0, s]);
+  let a = -s * .91;
+  box(s * 60, 218, 0, 200, 16, 212, 0x4c2417, 4, a);
+  box(s * 65, 229, 0, 200, 18, 216, snow, 1, a);
+  for (let j = -10; j <= 10; j++) {
+    ball(s * 125, 153 + r() * 6, j * 10, 10, 10 + r() * 5, 10, snow, 1, 8);
+    if (j % 2 === 0) bulb(s * 123, 136, j * 10, 3.5);
+  }
+  for (let z of [-106, 106]) {
+    rod([0, 310, z], [s * 125, 150, z], 13, 11, snow, 1, 12);
+    for (let j = 1; j < 11; j++) bulb(s * j * 11, 279 - j * 14.4, z * 1.095, 3.2);
+  }
+}
+rod([0, 310, -109], [0, 310, 109], 15, 15, snow, 1, 14);
+
+for (let j = 0; j < 11; j++) {
+  for (let i = 0; i < 2; i++) {
+    box(-62 + (i - .5) * 18, 229 + j * 8, -40, 17.6, 7.6, 38, (i + j) % 3 ? 0x824635 : 0x673225, 4);
+  }
+}
+box(-62, 313, -40, 43, 10, 48, brown);
+for (let i = 0; i < 26; i++) {
+  let b = i * T / 26;
+  ball(-62 + 18 * C(b), 320, -40 + 20 * S(b), 8, 6 + S(7 * b), 8, snow, 1, 10);
+}
+ball(-62, 319, -40, 15, 1, 15, 0x241619);
+const chimney = transform([-62, 320, -40]);
+for (let side of [-1, 1]) {
+  for (let i = 0; i < 13; i++) {
+    let y = i * 12 + 6;
+    for (let z of [-84, 84]) {
+      rod([side * 96, y, z], [side * 111, y, z], 6, 6, 0x5d2a13, 4);
+      ball(side * 111, y, z, 1, 5, 5, 0xb07a47, 4, 10);
+    }
+  }
+  for (let z of [-111, 111]) {
+    rod([0, 294, z], [side * 119, 140, z], 7, 7, 0x58230e, 4);
+    for (let i = 1; i < 24; i++) {
+      let x = i * 5;
+      ball(side * x, 311 - x * 1.28, z, 7 + r() * 4, 10 + r() * 7, 7, snow, 1, 9);
+    }
+  }
+  for (let i = 0; i < 33; i++) {
+    let z = -105 + r() * 210;
+    rod([side * 124, 152, z], [side * 124, 146 - r() * 14, z], 2.6, .2, 0xc3e1f8, 1);
+  }
+  for (let z of [-93, 93]) {
+    box(0, 153, z, 205, 8, 9, brown, 4);
+    for (let i = 1; i < 4; i++) {
+      let x = side * i * 21;
+      box(x, 201 - i * 12, z, 5, 99 - i * 24, 6, brown, 4);
+    }
+  }
+}
+
+function windowPane(x, y, z, l) {
+  box(x, y, z, l + 11, l + 16, 7, 0x401f16, 4);
+  box(x, y, z + 5, l, l + 5, 5, 0xff9c29, 3);
+  for (let j of [-1, 1]) box(x + j * l / 4, y, z + 9, 1.25, l + 6, 3, brown);
+  for (let i of [-1, 0, 1]) {
+    box(x + i * l / 2, y, z + 9, 3, l + 9, 4, brown);
+    box(x, y + i * (l + 5) / 2, z + 9, l + 3, 3, 4, brown);
+  }
+  box(x, y - l / 2 - 8, z + 8, l + 16, 6, 14, brown);
+  ball(x, y - l / 2 - 5, z + 13, l * .66, 5, 7, snow, 1, 18);
+  for (let j of [-1, 1]) {
+    box(x + j * (l / 2 + 4), y, z + 8, 5, l + 12, 6, 0x965227, 4);
+    box(x, y + j * (l / 2 + 6), z + 8, l + 11, 4, 7, 0x9c633b, 4);
+  }
+  for (let j = 0; j < 9; j++) {
+    ball(x - l * .5 + l * j / 8, y - l / 2 - 3 + r() * 2, z + 14, 5, 4, 5, snow, 1, 8);
+  }
+  lights.push(...transform([x, y, z + 13]), 92, 1, 3);
+}
+for (let i = 0; i < 4; i++) {
+  place(X, ground - 5, Z, A + i * PI / 2);
+  let z = i % 2 ? 104 : 87;
+  for (let row = 0; row < 3; row++) {
+    for (let j = -4; j <= 4; j++) {
+      let w = i % 2 ? 19 : 22, x = w * j + row % 2 * 6;
+      if (i === 0 && Math.abs(x) < 33) continue;
+      box(x, 3 + row * 10, z, w - .8, 9.5, 9, [0x806047, 0x745140, 0x684632][(j + row + 5) % 3], 9);
+    }
+  }
+  if (i !== 0) box(0, 30, z, 2 * z * (i % 2 ? .84 : 1.17), 4, 7, brown, 4);
+  if (i === 0 || i === 2) {
+    box(0, 145, z + 7, 209, 9, 7, 0x482515, 4);
+    for (let side of [-1, 1]) {
+      rod([side * 59, 153, z + 9], [side * 28, 198, z + 9], 4.5, 4.5, 0x4c2916, 4);
+      rod([side * 100, 145, z + 10], [side * 77, 120, z + 10], 5, 5, 0x4a2413, 4);
+    }
+  }
+  for (let j of [-1, 1]) windowPane(j * (i % 2 ? 40 : 64), 73, z, 38);
+  if (i % 2 === 0) windowPane(0, 195, z, 35);
+  if (i === 2) windowPane(0, 73, z, 37);
+}
+place(X, ground - 5, Z, A);
+box(0, 52, 91, 60, 111, 10, 0x421b13);
+box(0, 51, 98, 48, 101, 5, red, 4);
+
+for (let i = -2; i <= 2; i++) box(i * 9.5, 51, 101, 9, 98, 3, i % 2 ? 0x921122 : 0xb61a24, 4);
+for (let i = 0; i < 48; i++) {
+  let a = i * T / 48, x = 17 * C(a), y = 74 + 17 * S(a);
+  ball(x, y, 106, 5, 5, 5, i % 2 ? 0x18563c : 0x073729, 0, 8);
+  if (i % 4 == 0) ball(x, y, 111, 2, 2, 2, i % 8 ? red : gold, 2, 8);
+}
+for (let j of [-1, 1]) {
+  ball(j * 5, 92, 112, 6, 4, 3, red);
+  box(j * 3, 85, 112, 4, 11, 2, red, 0, j * .3);
+  box(j * 30, 52, 101, 6, 110, 8, 0x71361b, 4);
+  box(j * 36, 102, 103, 9, 16, 9, 0xffb84c, 3);
+  for (let k of [93, 111]) box(j * 36, k, 103, 13, 3, 13, brown);
+  lights.push(...transform([j * 36, 102, 110]), 75, 0, 3);
+}
+box(0, 110, 100, 78, 6, 14, brown);
+for (let j of [-1, 1]) {
+  box(j * 21, 125, 109, 52, 7, 38, 0x452213, 4, -j * .58);
+  box(j * 22, 131, 109, 54, 7, 40, snow, 1, -j * .58);
+  rod([0, 145, 129], [j * 44, 117, 129], 5.8, 4.4, snow, 1, 12);
+  for (let i = 0; i < 5; i++) bulb(j * (i + 1) * 8, 133 - (i + 1) * 5, 130, 1.55);
+}
+for (let j of [-1, 1]) {
+  for (let i = 0; i < 12; i++) {
+    const x = j * 64 + 18 * S(1.2 * i);
+    rod([x, 49, 101], [x + 6 * C(i * 7), 44 + 5 * S(i), 110], 3.8, 1, 0x125630, 8);
+    if (i % 2 === 1) ball(x, 48, 111, 2, 2, 2, 0xc12c1b, 2, 8);
+  }
+}
+
+ball(17, 39, 104, 4, 4, 4, gold, 2);
+box(0, 3, 114, 78, 9, 31, brown);
+box(0, 9, 114, 80, 5, 32, snow, 1);
+
+place(22, ground - 6, 167, -.22);
+ball(0, 46, 0, 48, 52, 47, snow, 1, 52);
+ball(0, 114, 0, 36, 34, 36, snow, 1, 48);
+for (let j = 0; j < 3; j++) ring(83 + j * 5, 34 + S(j * 1.5) * 2, 5, 0xb20a20, 7, 52);
+for (let j = 0; j < 15; j++) {
+  let y = 87 - j * 3, z = sqrt(max(0, 47 ** 2 - ((y - 46) * .88) ** 2));
+  ball(-14 - j * .5, y, z, 9, 4, 6, j % 6 ? 0xb80b24 : 0xf8c076, 7, 12);
+}
+for (let i = 0; i < 6; i++) {
+  rod([-28 + 2.6 * i, 46, 46], [-31 + 2.6 * i, 36 + r() * 3, 46], 1.4, 1, red, 7);
+}
+for (let s of [-1, 1]) {
+  ball(s * 12, 118, 33.5, 4, 4.5, 3, 0x181114, 2, 20);
+  ball(s * 11, 119, 36, 1.1, 1.1, 1, 0xffffff, 3);
+  ball(s * 19, 110, 30, 5, 3, 1.5, 0xe98e79, 0, 16);
+  rod([s * 35, 62, 0], [s * 73, 98, 3], 3.8, 1.5, brown);
+  rod([s * 58, 84, 1], [s * 61, 105, 0], 2, 1, brown);
+  rod([s * 62, 88, 1], [s * 80, 87, 3], 2, 1, brown);
+}
+rod([0, 110, 34], [0, 107, 58], 5.6, .8, 0xfb790c, 0, 24);
+for (let i = -3; i <= 3; i++) {
+  ball(i * 4.3, 101 + i * i * .55, 33.5 - i * i * .21, 1.4, 1.4, 1.4, 0x462621, 0, 10);
+}
+for (let i of [-1, 0, 1]) ball(0, 44 + i * 17, 47 - i * i * 3, 4, 4, 4, 0x251a15, 2, 16);
+lathe([[34, 134], [36, 141], [34, 151], [29, 162], [20, 169], [9, 173], [0, 174]], 0xc60824, 7, 64);
+for (let i = 0; i < 54; i++) {
+  let a = i * T / 54;
+  ball(35 * S(a), 137, 35 * C(a), 3.5, 7, 3.5, 0xaa0c1c, 7, 10);
+}
+ring(132, 35, 2, 0xf8d9af, 7, 54);
+ring(145, 34, 2, 0xf8d9af, 7, 54);
+ball(0, 177, 0, 12, 12, 12, snow, 1, 22);
+for (let j = 0; j < 48; j++) {
+  let a = r() * T, b = r() * PI;
+  ball(11 * S(a) * S(b), 177 + 11 * C(b), 11 * C(a) * S(b), 3, 3, 3, snow, 1, 6);
+}
+
+function gift(x, z, l, a, col) {
+  place(x, ground - 9, z, a);
+  box(0, l / 2, 0, l, l, l, col, 0);
+  box(0, l * .93, 0, l + 4, l * .21, l + 4, col);
+  box(0, l * .54, 0, l + 6, l * 1.09, 8, gold, 2);
+  box(0, l * .54, 0, 8, l * 1.09, l + 6, gold, 2);
+  for (let s of [-1, 1]) {
+    let last;
+    for (let i = 0; i <= 18; i++) {
+      let a = T * i / 18,
+        p = [s * (1 - C(a)) * l * .15, l * (1.11 + .1 * S(a) + .07 * (1 - C(a))), S(a) * 4];
+      if (last) rod(last, p, 1.85, 1.85, gold, 2, 6);
+      last = p;
+    }
+  }
+  ball(0, l * 1.13, 0, 4, 4, 4, gold, 2);
+}
+gift(157, 152, 58, .16, 0xb41318);
+gift(104, 207, 33, -.27, 0xc82820);
+gift(211, 119, 41, .62, 0x26543e);
+function lantern(x, z) {
+  place(x, ground - 10, z, .41);
+  const iron = 0x4f3423;
+  lathe([[11, 0], [10, 15], [5, 21], [3, 77], [11, 79], [10, 84], [0, 84]], iron, 2, 16);
+  box(0, 96, 0, 15, 23, 15, 0xffc24e, 3);
+  for (let u of [-1, 1]) {
+    for (let v of [-1, 1]) rod([u * 8, 82, v * 8], [u * 11, 109, v * 11], 1.5, 1.5, iron, 2);
+  }
+  lathe([[16, 108], [4, 121], [0, 122]], iron, 2, 8);
+  ball(0, 115, 0, 13, 6, 13, snow, 1, 14);
+  ball(0, 123, 0, 3, 4, 3, gold, 2);
+  lights.push(...transform([0, 98, 0]), 100, 4, 3);
+}
+lantern(-224, 146);
+lantern(179, -167);
+place(0, ground, 0);
+
+for (let j = 0; j < 10; j++) {
+  let z = 112 + j * 15, x = -128 + 22 * S(j * .55) + j * 5;
+  let seam = (j % 2 ? 9 : -7) + S(j * 77) * 3;
+  for (let side of [-1, 1]) {
+    let edge = side * (30 + S(j * 88) * 4), mid = x + (seam + edge) / 2;
+    let w = Math.abs(edge - seam) * .475, d = hypot(mid, z);
+    const y = drift(Math.atan2(mid, z), d / 306);
+    paint(j % 3 === 1 ? 0x715e52 : 0x987f6c, 9);
+    grid(4, 12, (a, u) => {
+      let size = [.96, 1, .91, .705, 0][Math.round(u * 4)];
+      let dx = size * Math.sign(S(a)) * Math.pow(Math.abs(S(a)), .61) * w,
+        dz = size * Math.sign(C(a)) * Math.pow(Math.abs(C(a)), .57) * 7.1;
+      return [[
+        mid + dx,
+        y + [-4, .8, 1.5, 2.25, 2.6][Math.round(u * 4)] - .06 * dz + .34 * C(a * 3) * size,
+        z + dz,
+      ], unit([S(a) * (1 - u), u * 3, C(a) * (1 - u)])];
+    });
+  }
+  let side = j % 2 ? 1 : -1, ex = x + side * 32;
+  ball(
+    ex,
+    drift(Math.atan2(ex, z), hypot(ex, z) / 306) - 2,
+    z,
+    11 + 4 * S(j * 2),
+    5,
+    13,
+    snow,
+    1,
+    12,
+  );
+}
+for (let i = 0; i < 19; i++) {
+  let a = r() * T, d = 231 + r() * 60, x = d * S(a), z = d * C(a);
+  if (x < -63 && x > -203 && z > 85) continue;
+  place(x, ground + drift(a, d / 306), z, a);
+  for (let j = 0; j < 9; j++) {
+    rod([0, 0, 0], [r() * 27 - 14, 3 + r() * 8, r() * 19 - 10], 3.6, 0, pine, 8, 5);
+  }
+  for (let j = 0; j < 5; j++) {
+    ball(r() * 12 - 6, 6 + r() * 6, r() * 10 - 5, 3, 3, 3, 0xcc1020, 2, 8);
+  }
+}
+for (let i = 0; i < 18; i++) {
+  let a = 1.5 + i * .213;
+  place(269 * S(a), ground - 17, 269 * C(a), a);
+  box(0, 31, 0, 10, 63, 10, brown, 4);
+  ball(0, 64, 0, 9, 6, 9, snow, 1, 8);
+  if (i < 17) {
+    for (let h of [23, 46]) rod([0, h, 0], [57, h, -6], 4, 4, 0x8c4924);
+    rod([0, 51, 0], [57, 51, -6], 3, 3, snow, 1);
+    bulb(0, 58, 6, 2.8);
+  }
+}
+
+// pedestal
+place(0, 0, 0);
+const baseStart = ic;
+lathe(
+  [
+    [0, -500],
+    [352, -500],
+    [363, -492],
+    [363, -481],
+    [356, -472],
+    [344, -465],
+    [335, -450],
+    [330, -425],
+    [321, -351],
+    [315, -336],
+    [326, -330],
+    [328, -320],
+    [319, -313],
+    [307, -306],
+    [306, -292],
+    [314, -286],
+    [314, -279],
+    [296, -275],
+    [0, -275],
+  ],
+  0x71091e,
+  5,
+  192,
+);
+for (
+  let [y, w, d] of [
+    [-491, 362, 2],
+    [-474, 355, 5],
+    [-464, 345, 3],
+    [-450, 336, 4],
+    [-441, 334, 1.6],
+    [-351, 322, 2],
+    [-341, 320, 3],
+    [-327, 327, 4],
+    [-319, 326, 2],
+    [-299, 307, 2],
+    [-283, 313, 6],
+    [-277, 308, 2],
+  ]
+) ring(y, w, d, gold, 2, 176);
+for (let i = 0; i < 20; i++) {
+  let a = i * T / 20;
+  place(S(a) * 330, -395, C(a) * 330, a);
+  function ornament(x, y) {
+    return [x, y, 1 - y * .122 - x * x / 665];
+  }
+  let l = i % 2 ? 22 : 32;
+  for (let j = 0; j < 6; j++) {
+    let b = j * PI / 3;
+    let p = (u, v) => ornament(S(b) * u + C(b) * v, C(b) * u - S(b) * v);
+    rod(p(0, 0), p(l, 0), 2, 1.25, gold, 2, 6);
+    ball(...p(l, 0), 2.3, 2.3, 2.3, gold, 2, 6);
+    for (let h of [-1, 1]) {
+      for (let k of [.4, .65]) {
+        rod(p(l * k, 0), p(l * (k + .23), h * l * .21), 1.35, 1, gold, 2, 5);
+      }
+    }
+  }
+  ball(0, 0, 3, 6, 6, 4, i % 2 ? gold : 0xe52a0e, 2, 12);
+  for (let j of [-1, 1]) {
+    let last;
+    for (let k = 0; k <= 24; k++) {
+      let b = k / 24 * PI * 2.4,
+        l = 22 - k * .78,
+        q = ornament(j * (39 + l * S(b)), j * (12 + l * C(b)));
+      if (last) rod(last, q, 1.7, 1.7, gold, 2, 5);
+      last = q;
+    }
+  }
+}
+place(0, 0, 0);
+const tableStart = ic;
+box(0, -524, 0, 8200, 48, 8200, 0x60301e, 6);
+for (let i = 0; i < 5; i++) {
+  let a = i * T / 5 + .44, d = 632 + r() * 115;
+  place(S(a) * d, -500, C(a) * d, a);
+  for (let j = 0; j < 3; j++) {
+    let x = j * 47 - 35, z = r() * 54 - 20, l = 17 + r() * 28;
+    ball(x, l, z, l, l, l, j === 1 ? gold : 0xa0061b, 2, 26);
+    rod([x, l * 1.91, z], [x, l * 2.12, z], l * .23, l * .23, gold, 2, 16);
+    ball(x, l * 2.12, z, l * .23, 1.5, l * .23, gold, 2, 12);
+    for (let m = 0; m < 12; m++) {
+      let u = m * T / 12;
+      rod(
+        [x + S(u) * 5, l * 2.21 + C(u) * 5, z],
+        [x + S(u + T / 12) * 5, l * 2.21 + C(u + T / 12) * 5, z],
+        1,
+        1,
+        gold,
+        2,
+        5,
+      );
+    }
+  }
+  for (let j = 0; j < 6; j++) {
+    let b = j * .78 + .15;
+    let q = (t, k, h) => [S(b) * t + C(b) * k - 35, 6 + h, C(b) * t - S(b) * k];
+    rod(q(0, 0, 0), q(177, 0, 18), 5, 1, brown);
+    for (let k = 0; k < 112; k++) {
+      let l = r() * 155, v = r() * T;
+      rod(
+        q(l, 0, l * .1),
+        q(l + 25 + r() * 17, S(v) * 29, l * .1 + max(-4, C(v) * 26)),
+        2.8,
+        0,
+        k % 2 ? 0x1b5841 : 0x103f31,
+        0,
+        3,
+      );
+    }
+  }
+  for (let j = 0; j < 43; j++) {
+    ball(r() * 250 - 130, 1, r() * 160 - 80, 1 + r() * 3, 1, 2, snow, 1, 6);
+  }
+}
+place(0, 0, 0);
+const propsEnd = ic;
+let glassStart = ic;
+paint(0xffffff);
+grid(96, 176, (a, b) => {
+  let y = -.692 + 1.692 * b, l = sqrt(max(0, 1 - y * y)), v = [l * S(a), y, l * C(a)];
+  return [mul(v, 409), v];
+});
+
+// snowfield
+// Rasterize upward-facing surfaces once into a top-down height field.
+// Snowflakes can settle on any of the opaque objects, including the tree boughs.
+const fieldWidth = 400;
+const heights = new Float32Array(fieldWidth ** 2).fill(-227);
+function bakeSnowSurface() {
+  const X = (i) => data[i] * .5 + fieldWidth * .5;
+  const Z = (i) => data[i + 2] * .5 + fieldWidth * .5;
+  for (let j = 0; j < baseStart; j += 3) {
+    const a = 10 * indices[j], b = 10 * indices[j + 1], c = 10 * indices[j + 2];
+    const ax = X(a), az = Z(a), bx = X(b), bz = Z(b), cx = X(c), cz = Z(c);
+    const det = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+    if (abs(det) < .05) continue;
+    const x0 = max(0, Math.ceil(min(ax, bx, cx))), x1 = min(fieldWidth - 1, max(ax, bx, cx));
+    const z0 = max(0, Math.ceil(min(az, bz, cz))), z1 = min(fieldWidth - 1, max(az, bz, cz));
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        const u = ((x - ax) * (cz - az) - (z - az) * (cx - ax)) / det;
+        const v = ((z - az) * (bx - ax) - (x - ax) * (bz - az)) / det;
+        if (u >= 0 && v >= 0 && u + v <= 1) {
+          const index = z * fieldWidth + x;
+          heights[index] = max(
+            heights[index],
+            (1 - u - v) * data[a + 1] + u * data[b + 1] + v * data[c + 1],
+          );
+        }
+      }
+    }
+  }
+}
+bakeSnowSurface();
+function floorHeight(x, z) {
+  return heights[Math.round(z * .5 + 200) * fieldWidth + Math.round(x * .5 + 200)] ?? -227;
+}
+
+// materials
+const header = `#version 300 es
+precision highp float;
+uniform float a,t,tilt;uniform int mirrorPass;uniform vec2 screen;uniform float scale;
+vec4 sun(vec3 p){vec3 L=normalize(vec3(-.52,.91,.55)),X=normalize(cross(vec3(0,1,0),L)),Y=cross(L,X);return vec4(dot(X,p)/920.,dot(Y,p)/920.,-dot(L,p)/1500.,1.);}
+vec3 view(vec3 p){
+vec3 q=vec3(p.x*cos(a)+p.z*sin(a),p.y,p.z*cos(a)-p.x*sin(a));
+return vec3(q.x,q.y*cos(tilt)-q.z*sin(tilt),q.z*cos(tilt)+q.y*sin(tilt));}
+vec4 proj(vec3 q){float w=1.-q.z/2450.;return vec4((q.xy+vec2(0.,100.))*scale*2./screen,-q.z/3200.,w);}
+float pulse(float phase,int type){
+float flicker=.5+.5*sin(phase*7.2+t*(1.9+.42*cos(phase*11.))+1.2*sin(phase+t*1.3));
+if(type==1)return .09+.22*flicker+1.28*pow(flicker,4.);
+if(type==2)return .81+.33*sin(2.4*t)+.25*pow(.5+.5*sin(4.8*t),6.);
+if(type==3)return .83+.08*sin(2.71*t)+.07*sin(t*5.38)+.035*sin(t*8.7);
+return .47+.43*flicker;
+}
+float shell(vec2 pixel){
+vec3 ray=normalize(vec3((pixel-.5*screen)/scale,-2450.));
+return length(cross(ray,vec3(0.,-100.,2450.)))/409.;
+}
+float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+`;
+const startYaw = .39, startTilt = .135;
+let reflecting = false, yaw = startYaw, tilt = startTilt, t = 0;
+function program(v, f) {
+  let p = gl.createProgram();
+  for (let [k, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, "out vec4 outC;\n" + f]]) {
+    let h = gl.createShader(k);
+    gl.shaderSource(h, header + src);
+    gl.compileShader(h);
+    if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(h));
+    gl.attachShader(p, h);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+  let u = [
+    "a",
+    "tilt",
+    "t",
+    "screen",
+    "scale",
+    "shadowTex",
+    "sceneTex",
+    "zTex",
+    "mirrorTex",
+    "mirrorPass",
+  ].map((n) => gl.getUniformLocation(p, n));
+  return () => {
+    gl.useProgram(p);
+    gl.uniform1f(u[0], yaw);
+    gl.uniform1f(u[1], tilt);
+    gl.uniform1f(u[2], t);
+    gl.uniform2f(u[3], canvas.width, canvas.height);
+    gl.uniform1f(u[4], scale);
+    gl.uniform1i(u[5], 1);
+    gl.uniform1i(u[6], 0);
+    gl.uniform1i(u[7], 2);
+    gl.uniform1i(u[8], 3);
+    gl.uniform1i(u[9], reflecting ? 1 : 0);
+  };
+}
+function buffer(arr, sizes) {
+  let vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  let b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    arr instanceof Float32Array ? arr : new Float32Array(arr),
+    gl.STATIC_DRAW,
+  );
+  let stride = sizes.reduce((a, b) => a + b), offset = 0;
+  sizes.forEach((n, i) => {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride * 4, offset * 4);
+    offset += n;
+  });
+  return (update) => {
+    gl.bindVertexArray(vao);
+    if (update) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, update);
+    }
+  };
+}
+let mesh = buffer(data.subarray(0, cursor), [3, 3, 3, 1]), count = ic;
+if (cursor > data.length || ic > indices.length) throw Error("geometry capacity");
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices.subarray(0, ic), gl.STATIC_DRAW);
+indices = data = null;
+let geom = program(
+  `
+layout(location=0)in vec3 pos;layout(location=1)in vec3 normal;layout(location=2)in vec3 col;layout(location=3)in float mat;
+out vec3 p,n,base;flat out int k;
+void main(){p=pos;n=view(normal);base=col;k=int(mat);vec3 q=pos;if(mirrorPass==1)q.y=-1000.-q.y;gl_Position=proj(view(q));}`,
+  `
+in vec3 p,n,base;flat in int k;
+uniform highp sampler2DShadow shadowTex;uniform sampler2D mirrorTex;
+float visibility(vec3 p){
+vec3 d=sun(p).xyz*.5+.5;float v=0.;
+for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)v+=texture(shadowTex,d+vec3(vec2(i,j)/1700.,-.00068));
+return v/9.;}
+float ao(vec2 x,vec2 o,float radius){return smoothstep(radius*.52,radius*1.38,length(x-o));}
+void main(){
+vec3 N=normalize(n),V=vec3(0,0,1),L=view(normalize(vec3(-.52,.91,.55)));
+float alpha=1.;float vis=visibility(p),l=max(dot(N,L),0.)*(.14+.86*vis),rim=pow(1.-abs(N.z),3.);
+float noise=hash(floor(p*1.8));
+vec3 light=vec3(.24,.29,.4)+vec3(.81,.72,.57)*l+vec3(.19,.26,.39)*max(0.,N.y)+.12*rim;
+vec3 color=base*light;
+vec3 q=p-vec3(-104.,-217.,-17.);vec2 house=mat2(.978,-.208,.208,.978)*q.xz;
+float heat=exp(-length(vec3(abs(house.x)-61.,q.y-70.,abs(house.y)-103.))*.019);
+heat*=pulse(0.,3)*1.23;color+=base*heat*vec3(1.15,.66,.26);
+vec3 lampGlow=vec3(1.,.51,.16)*(exp(-distance(p,vec3(-224.,-115.,146.))*.019)+exp(-distance(p,vec3(179.,-117.,-167.))*.019));
+color+=.36*lampGlow;
+if(k==1||k== -1){
+float shade=1.;
+if(k== -1){
+shade*=.4+.6*smoothstep(0.,50.,length(max(abs(house)-vec2(100.,88.),0.)));
+shade*=.52+.48*ao(p.xz,vec2(146.,12.),127.);
+shade*=.55+.45*ao(p.xz,vec2(22.,167.),59.);
+shade*=.6+.4*ao(p.xz,vec2(155.,157.),72.);
+shade*=.78+.22*ao(p.xz,vec2(-249.,75.),65.);
+shade*=1.-.3*smoothstep(240.,389.,length(p.xz));
+}
+color=(vec3(.285,.358,.517)+vec3(.42,.42,.43)*l+vec3(.145,.15,.163)*max(N.y,0.)+rim*.15)*shade;
+color+=vec3(1.,.48,.11)*heat*1.52;if(k== -1)color+=vec3(.35,.17,.046)*exp(-length(house-vec2(0.,135.))*.009);
+color+=.096*(noise-.5)+.32*step(.985,noise)*max(N.y,0.);
+}
+if(k==1||k== -1){
+color*=.75+.25*vis;color+=lampGlow*.99;
+vec2 off=p.xz-vec2(146.,12.);
+float dist=length(off);
+float row=(p.y+157.)/46.2;
+float band=fract(row+.5)-.5;
+float local=exp(-abs(dist-(126.-12.7*floor(row+.5)))*.044-abs(band)*2.8);
+float blink=.5+.5*sin(t*2.5+atan(off.y,off.x)*4.+floor(row+.5)*3.);
+color+=vec3(.36,.17,.038)*local*(.19+.81*blink)*smoothstep(-205.,-155.,p.y);
+}
+if(k==2||k==5){
+vec3 R=reflect(normalize(view(p)-vec3(0.,-100.,2450.)),N);
+vec3 E=vec3(R.x*cos(a)-R.z*sin(a),R.y,R.x*sin(a)+R.z*cos(a));
+float b=atan(E.x,E.z);
+float streak=pow(max(0.,cos(b*3.+.55)),9.)+.35*pow(max(0.,sin(b*5.)),12.);
+float sheen=.39+.46*l+.11*sin(b*3.)+.23*rim+.36*exp(-abs(E.y-.17)*8.);
+color=base*(max(.13,sheen*.84)+streak*.55)+vec3(1.,.77,.41)*pow(max(dot(R,L),0.),37.)*1.6;
+if(k==5)color=base*(.21+.37*l+.13*sin(b*3.)+.37*streak)+vec3(1.,.78,.69)*streak*.17+vec3(.1,.1,.13)*rim+vec3(.38,.19,.08)*exp(-abs(E.y-.45)*54.);
+else color+=vec3(.49,.31,.125)*streak;
+// Curved ornament enamel catches the warm window and two softbox highlights.
+if(k==2&&(p.y> -260.||length(p.xz)>385.)){
+float up=dot(R,view(vec3(0,1,0)));
+float highlight=pow(max(0.,dot(R,view(normalize(vec3(-.64,.7,.43))))),33.);
+float amber=pow(max(0.,dot(R,view(normalize(vec3(.52,.39,-.82))))),14.);
+float band=exp(-abs(up+.21)*10.);
+color=base*(.52+.51*l+.2*rim+.3*band+.25*max(0.,up))+
+vec3(1.,.94,.81)*highlight+vec3(1.,.51,.12)*amber+
+vec3(.95,.61,.37)*(.28*rim+.1*band);
+}
+}
+if(k==6){
+vec2 xy=((gl_FragCoord.xy-screen*.5)/scale-vec2(0.,100.))/410.;
+if(shell(gl_FragCoord.xy)<1.&&view(p).z<0.)discard;
+alpha=1.-smoothstep(835.,1490.,length(p.xz));
+if(alpha<.001)discard;
+float phase=p.z+.68*sin(.025*p.x+.08*p.z)+3.3*sin(.007*p.x+p.z*.018)+1.2*sin(p.z*.093);
+float grain=.78+.059*sin(phase*.62)+.032*sin(phase*1.37)+.052*sin(phase*.28)+.083*noise;
+float d=length(p.xz);
+vec2 uv=gl_FragCoord.xy/screen;
+float rough=.65+.00095*max(d-350.,0.);
+vec3 refl=textureLod(mirrorTex,uv+vec2(.0006,.0024)*(noise+grain-1.24),rough+log2(max(.9,scale))).rgb;
+float caustic=exp(-pow(abs(d-432.+23.*sin(atan(p.x,p.z)*4.))*.033,2.))*.14;
+float pools=.09+max(0.,sin(view(p).x*.022+a+.35*sin(d*.04)))*.14;
+color=vec3(.205,.114,.078)*grain*(.45+.6*vis);
+color+=vec3(.88,.54,.28)*(caustic*.6+pools*exp(-abs(d-593.)*.003))*grain;
+color+=refl*vec3(.56,.45,.34)*grain;
+color*=.23+.77*smoothstep(345.,378.,d);
+color*=1.-.67*smoothstep(735.,1480.,d);
+}
+if(k==7){color*=.86+.13*sin(atan(p.x-22.,p.z-167.)*75.+sin(p.y*2.))+.1*noise; color+=vec3(.16,.046,.025)*rim;}
+
+if(k== -1){
+float sparkle=pow(max(0.,sin(t*2.1+noise*215.)),11.)*smoothstep(.965,1.,noise);
+color+=sparkle*vec3(.52,.4,.21);
+}
+if(k==3){
+float f=p.y>176.?pulse(0.,2):pulse(0.,3);
+color=base*(.61+.56*f)+vec3(.68,.2,.04)*f;
+if(p.y<0.)color*=.925+.075*cos(q.y*.145)+.06*noise;
+}
+if(k==4){
+float axis=house.x+house.y;
+float grain=p.y+.63*sin(axis*.06+p.y*.2)+.21*sin(axis*.16);
+float seam=smoothstep(0.,1.65,abs(mod(q.y+6.,12.)-6.));
+color*=(.92+.085*sin(grain*2.)+.091*noise+.045*sin(grain*4.))*(.68+.32*seam);
+}
+if(k==8)color=mix(vec3(.063,.109,.105),base,.78)*light+vec3(.065,.084,.06)*rim;
+if(k==9)color=base*(.47+.37*l+.12*noise)+lampGlow*.63+vec3(.18,.08,.018)*exp(-abs(p.z-160.)*.01);
+if(k<5&&k!=2)color+=vec3(.036,.075,.123)*smoothstep(80.,360.,-view(p).z);
+if(k>=10){
+float f=pulse(float((k-10)%1000)*.01,(k-10)/1000);
+color=mix(vec3(.49,.21,.028),vec3(1.9,1.39,.72),min(1.,f*1.04));
+}
+outC=vec4(color,alpha);}`,
+);
+const plane =
+  `out vec2 u;void main(){u=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;gl_Position=vec4(u,0.,1.);}`;
+const depth = program(
+  `layout(location=0)in vec3 pos;void main(){gl_Position=sun(pos);}`,
+  `void main(){outC=vec4(1.);}`,
+);
+const fb = gl.createFramebuffer(), shadow = gl.createTexture();
+gl.activeTexture(gl.TEXTURE1);
+gl.bindTexture(gl.TEXTURE_2D, shadow);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048);
+function texSettings() {
+  for (let k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
+    gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+  }
+  for (let k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) {
+    gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  }
+}
+texSettings();
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadow, 0);
+gl.drawBuffers([gl.NONE]);
+gl.readBuffer(gl.NONE);
+gl.viewport(0, 0, 2048, 2048);
+gl.enable(gl.DEPTH_TEST);
+gl.clear(gl.DEPTH_BUFFER_BIT);
+mesh();
+depth();
+gl.drawElements(gl.TRIANGLES, glassStart, gl.UNSIGNED_INT, 0);
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+gl.viewport(0, 0, canvas.width, canvas.height);
+// Independent frame targets for scene colour, sampled depth and the tabletop reflection.
+const floatColor = gl.getExtension("EXT_color_buffer_float");
+function makeTarget(unit) {
+  const fb = gl.createFramebuffer(), tex = gl.createTexture(), z = gl.createTexture();
+  let w = 0, h = 0;
+  function bind() {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (unit === 0) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, z);
+    }
+  }
+  function start(width, height) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    if (w !== width || h !== height) {
+      w = width;
+      h = height;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      texSettings();
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        floatColor ? gl.RGBA16F : gl.RGBA8,
+        w,
+        h,
+        0,
+        gl.RGBA,
+        floatColor ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
+        null,
+      );
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.bindTexture(gl.TEXTURE_2D, z);
+      texSettings();
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.DEPTH_COMPONENT24,
+        w,
+        h,
+        0,
+        gl.DEPTH_COMPONENT,
+        gl.UNSIGNED_INT,
+        null,
+      );
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, z, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw Error("Invalid render target");
+      }
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    gl.viewport(0, 0, w, h);
+  }
+  function finish() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    bind();
+  }
+  return { bind, start, finish };
+}
+const colourPass = makeTarget(0), mirror = makeTarget(3);
+let mirrorKey = "";
+function beginFrame() {
+  const { width: w, height: h } = canvas;
+  const key = [w, h, yaw, tilt, scale].join("/");
+  if (mirrorKey !== key) {
+    mirrorKey = key;
+    mirror.start(w >> 1, h >> 1);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    reflecting = true;
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clearColor(.028, .018, .014, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    mesh();
+    geom();
+    gl.drawElements(gl.TRIANGLES, tableStart - baseStart, gl.UNSIGNED_INT, 4 * baseStart);
+    gl.drawElements(
+      gl.TRIANGLES,
+      propsEnd - tableStart - 36,
+      gl.UNSIGNED_INT,
+      4 * (tableStart + 36),
+    );
+    reflecting = false;
+    mirror.finish();
+  }
+  colourPass.start(w, h);
+}
+function finishFrame() {
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  colourPass.finish();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.bindVertexArray(null);
+  develop();
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  mesh();
+  glass();
+  gl.drawElements(gl.TRIANGLES, count - glassStart, gl.UNSIGNED_INT, glassStart * 4);
+}
+
+// atmosphere
+let sky = program(
+  plane,
+  `in vec2 u;void main(){
+vec2 q=(u*screen*.5/scale-vec2(0.,100.))/410.;
+float d=length(q);
+vec3 col=mix(vec3(.053,.157,.19),vec3(.013,.025,.04),smoothstep(.52,2.5,d));
+if(shell(gl_FragCoord.xy)<1.){
+col=mix(vec3(.125,.282,.39),vec3(.004,.037,.081),smoothstep(-.5,.82,q.y));
+vec3 ray=normalize(vec3(u*screen*.5/scale,-2450.));
+vec3 eye=vec3(0.,-100.,2450.);
+float b=dot(eye,ray);
+vec3 v=normalize(eye+ray*(-b+sqrt(max(0.,410.*410.-dot(eye,eye)+b*b))));
+vec3 w=vec3(v.x,v.y*cos(tilt)+v.z*sin(tilt),v.z*cos(tilt)-v.y*sin(tilt));
+vec3 world=vec3(w.x*cos(a)-w.z*sin(a),w.y,w.x*sin(a)+w.z*cos(a));
+vec2 f=vec2(atan(world.x,world.z)*35.01408748,world.y*36.);
+float h=hash(vec3(mod(floor(f),vec2(220.,200.)),6.));
+col+=vec3(.73,.84,1.)*smoothstep(.75,1.,h)*exp(-length(fract(f)-.5)*19.)*(.82+.33*sin(t*2.+h*75.));
+float longitude=atan(world.x,world.z);
+for(int i=0;i<2;i++){
+  float k=float(i);
+  float x=longitude+k*1.17;
+  float y=.182+.108*cos(6.*x+1.56)+.058*cos(12.*x+2.9)+.023*cos(27.*x)+.009*sin(86.*x)+.004*cos(204.*x)-.136*k;
+  float h=y-world.y;
+  float ridge=x+sin(7.*x)*h*.77+.032*sin(x*35.+h*13.);
+  float slope=.65*sin(6.*ridge+1.56)+.44*sin(12.*ridge+2.9)+.32*sin(27.*ridge)+.16*sin(88.*ridge);
+  float summit=1.-smoothstep(.0,.112,h+.042*sin(ridge*66.)+.021*cos(ridge*138.));
+  vec3 rock=mix(vec3(.065,.12,.19),vec3(.23,.32,.425),.5+.49*tanh(1.5*slope));
+  rock+=vec3(.4,.48,.51)*summit*(.54+.42*tanh(2.*slope));
+  rock=mix(rock,vec3(.064,.131,.201),smoothstep(.011,.235,h));
+  col=mix(col,rock*(1.-.27*k),smoothstep(-.009,.007,h)*.73);
+}
+vec3 moon=view(vec3(-62.,273.,-265.));
+float m=length((gl_FragCoord.xy-.5*screen)/scale-(moon.xy+vec2(0.,100.))/(1.-moon.z/2450.))/410.;
+col+=smoothstep(0.,155.,-moon.z)*(vec3(.65,.365,.11)*exp(-10.*m)+vec3(.89,.73,.51)*(1.-smoothstep(.077,.081,m))*(.92+.08*hash(floor(vec3(q*105.,1.)))));
+}
+outC=vec4(col,1.);}`,
+);
+// Irregular strings of distant lights, attached to the world. Each lamp is an instanced quad.
+const garlands = [];
+let state = 721;
+function rnd() {
+  state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+  return state / 4294967296;
+}
+for (let layer = 0; layer < 3; layer++) {
+  let n = [62, 89, 155][layer], offset = rnd() * T;
+  for (let j = 0; j < n; j++) {
+    let a = offset + T * (j + rnd() * .69) / n;
+    let d = [1190, 1620, 2220][layer] + 90 * S(6 * a) + rnd() * 165;
+    let y = layer === 0
+      ? 146 + 170 * S(4 * a + .34) + 72 * S(8 * a) + 87 * rnd()
+      : layer === 1
+      ? -346 + 137 * S(6 * a + .8) + 128 * rnd()
+      : rnd() * 1270 - 486;
+    let s = layer === 0 ? 36 + rnd() * 45 : layer === 1 ? 25 + rnd() * 29 : 12 + rnd() * 31;
+    if (rnd() < .17) continue;
+    garlands.push(
+      d * S(a),
+      y,
+      d * C(a),
+      s,
+      (.29 + .71 * rnd()) * (layer === 2 ? .77 : 1),
+      rnd() * T,
+    );
+  }
+}
+let garlandBuffer = buffer(garlands, [3, 1, 1, 1]);
+for (let i = 0; i < 4; i++) gl.vertexAttribDivisor(i, 1);
+let bokeh = program(
+  `layout(location=0)in vec3 pos;layout(location=1)in float size;layout(location=2)in float strength;layout(location=3)in float phase;
+out vec2 uv;out float h;out vec3 tint;
+void main(){
+vec3 q=view(pos);
+h=strength*(.96+.04*sin(t*.81+phase))*smoothstep(200.,935.,-q.z);
+tint=mix(vec3(1.,.46,.132),vec3(1.,.795,.397),.5+.5*sin(phase));
+if(phase>5.85)tint=vec3(.33,.68,.84);
+uv=vec2((gl_VertexID&1)*2-1,(gl_VertexID>>1)*2-1);
+gl_Position=proj(q);gl_Position.xy+=uv*size*3.8*scale/screen;
+}`,
+  `in vec2 uv;in float h;in vec3 tint;
+void main(){
+float d=length(uv);
+if(h<.002||shell(gl_FragCoord.xy)<1.)discard;
+float mask=1.-smoothstep(.20,.36,d);
+float radiance=.76*mask+.46*exp(-d*d*10.)+.17*exp(-d*d*3.9);
+outC=vec4(h*tint*radiance*(1.-smoothstep(.79,1.,d)),0.);
+}`,
+);
+
+// HDR bloom, depth-dependent focus, contact shading and display transform.
+const optics = `
+uniform sampler2D sceneTex;
+uniform highp sampler2D zTex;
+float depthAt(vec2 uv){
+  float d=texture(zTex,uv).r*2.-1.;
+  if(d>.74)return -6000.;return -3200.*d/(1.-1.30612245*d);
+}
+vec3 film(vec3 c){
+  c=max(vec3(0.),c);
+  vec3 toe=c*(.86+.17*smoothstep(vec3(.055),vec3(.48),c));
+  vec3 above=max(vec3(0.),toe-.68);
+  return min(toe,vec3(.68))+.32*above/(.32+above);
+}
+vec3 developColour(vec2 uv,vec2 delta,float inside){
+  vec2 sampleUV=uv+delta;
+  float z=depthAt(sampleUV);
+  float s=max(.58,scale);
+  float outside=1.-inside;
+  float coc=outside*(smoothstep(316.,700.,z)*6.1+smoothstep(520.,1380.,-z)*1.6);
+  if(z< -3000.)coc=outside*.51;
+  float level=max(0.,log2(max(1.,s*(.51+coc))));
+  vec3 col=textureLod(sceneTex,sampleUV,level).rgb;
+  if(inside>.5){
+    col.r=textureLod(sceneTex,uv+1.075*delta,level).r;
+    col.b=textureLod(sceneTex,uv+.925*delta,level).b;
+  }
+  if(abs(z)<790.){
+    float occlusion=0.;
+    vec2 direction=vec2(.925,.38);
+    for(int i=0;i<10;i++){
+      float rad=(2.3+float(i)*1.41);
+      float dz=depthAt(sampleUV+direction*rad*s/screen)-z;
+      occlusion+=smoothstep(rad*.36,rad*1.6,dz)*(1.-smoothstep(17.,65.,dz));
+      direction=mat2(-.737,.676,-.676,-.737)*direction;
+    }
+    col*=1.-.054*occlusion;
+  }
+  vec3 bloom=vec3(0.);
+  for(int i=0;i<4;i++){
+    float l=float(i)+1.8+log2(s);
+    vec3 bright=textureLod(sceneTex,sampleUV,l).rgb;
+    float warmth=max(0.,bright.r-bright.b);
+    bloom+=max(vec3(0.),bright-.59)*.145+warmth*vec3(1.,.47,.16)*.045;
+  }
+  col+=bloom;
+  vec2 q=(uv-.5)*2.;
+  col*=1.-.27*smoothstep(.52,1.42,length(q));
+  col+=vec3(-.006,.007,.018)*(1.-smoothstep(.08,.45,col.g));
+  return col;
+}
+`;
+let develop = program(
+  plane,
+  optics + `
+void main(){
+  vec2 uv=gl_FragCoord.xy/screen;
+  outC=vec4(film(developColour(uv,vec2(0.),0.)),1.);
+}`,
+);
+let glass = program(
+  `layout(location=0)in vec3 pos;layout(location=1)in vec3 norm;out vec3 n,q;
+void main(){n=view(norm);q=view(pos);gl_Position=proj(q);}`,
+  optics + `
+in vec3 n,q;
+void main(){
+  vec3 N=normalize(n),I=normalize(q-vec3(0.,-100.,2450.));
+  float f=-dot(I,N);
+  vec2 uv=gl_FragCoord.xy/screen;
+  if(f<=0.||depthAt(uv)>q.z+1.)discard;
+  vec3 R=reflect(I,N);
+  float rz=R.z*cos(tilt)-R.y*sin(tilt);
+  vec3 E=vec3(R.x*cos(a)-rz*sin(a),R.y*cos(tilt)+R.z*sin(tilt),R.x*sin(a)+rz*cos(a));
+  vec2 delta=-N.xy*(2.1+15.*pow(1.-f,2.3))*scale/screen;
+  vec3 col=developColour(uv,delta,1.);
+  float edge=pow(1.-f,3.);
+  float b=atan(E.x,E.z);
+  float window=pow(max(0.,cos(b+2.2)),27.)*(1.-smoothstep(.06,.081,abs(E.y-.56)));
+  float vertical=pow(max(0.,cos(b-1.88)),190.)*(1.-smoothstep(.16,.2,abs(E.y-.42)));
+  float spec=pow(max(0.,dot(E,normalize(vec3(-.7,.72,.018)))),53.);
+  vec3 env=vec3(.27,.49,.65)+vec3(.95,.51,.15)*pow(max(0.,cos(b*7.+E.y*5.)),14.);
+  float fresnel=.024+.96*pow(1.-f,4.1);
+  col=mix(col,env,fresnel);
+  col+=vec3(1.,.76,.46)*(.74*window+.43*spec)+vec3(.69,.88,1.)*.54*vertical;
+  col+=vec3(1.,.91,.76)*(.36*exp(-abs(f-.205)*60.)+.67*exp(-abs(f-.091)*76.));
+  col+=vec3(1.,.61,.28)*edge*(.24+.21*sin(E.x*17.+E.y*8.));
+  outC=vec4(film(col),1.);
+}`,
+);
+
+// particles
+let lightBuffer = buffer(lights, [3, 1, 1, 1]);
+let lamp = program(
+  `layout(location=0)in vec3 pos;layout(location=1)in float size;layout(location=2)in float phase;layout(location=3)in float style;out float h;flat out int type;
+void main(){
+type=int(style);h=pulse(phase,type);
+vec3 q=view(pos);q.z+=type==2?16.:6.;gl_Position=proj(q);
+float k=type==1?1.03+h*.29:type==2?1.65:1.12;
+gl_PointSize=size*scale*k/gl_Position.w;
+}`,
+  `in float h;flat in int type;
+void main(){
+vec2 p=abs(gl_PointCoord-.5);float d=length(p);
+float v=exp(-d*(type==1?8.6:7.))*(1.-smoothstep(.35,.5,d));
+if(type==2)v+=1.22*exp(-min(p.x,p.y)*151.-4.2*d);
+if(type==1)v+=.62*pow(max(h-.6,0.),2.)*exp(-min(p.x,p.y)*161.-10.*d);
+outC=vec4(vec3(1.,.51,.106)*h*v*(type==1?.82:.85),0.);
+}`,
+);
+// A drifting plume follows the chimney and uses the building's depth buffer.
+const plumes = [];
+for (let i = 0; i < 48; i++) plumes.push(...chimney, i / 48);
+const smokeBuffer = buffer(plumes, [3, 1]);
+const smoke = program(
+  `layout(location=0)in vec3 origin;layout(location=1)in float seed;
+out float opacity;out float age;
+void main(){
+float f=fract(t*.154+seed);
+float h=f*142.;
+vec3 p=origin+vec3(-f*f*46.+(4.+9.*f)*sin(t*1.32-f*7.)+4.*sin(seed*165.),h,12.*sin(5.*f-.7*t)*f);
+vec3 q=view(p);gl_Position=proj(q);gl_PointSize=(22.+66.*f+6.*sin(seed*144.))*scale/gl_Position.w;
+opacity=.068*(1.-smoothstep(.14,1.,f))*smoothstep(.0,.1,f);age=f;
+}`,
+  `in float opacity;in float age;
+void main(){
+vec2 q=gl_PointCoord-.5;
+float d=length(q);
+float k=exp(-11.*d*d)*(1.-smoothstep(.31,.5,d));
+outC=vec4(vec3(.82,.83,.88),opacity*k);
+}`,
+);
+
+let snowPoints = program(
+  `layout(location=0)in vec3 pos;layout(location=1)in float size;
+out float alpha,blur,spin;
+void main(){
+  vec3 q=view(pos);
+  gl_Position=proj(q);
+  blur=smoothstep(155.,380.,q.z);
+  spin=t*(.8+fract(size*15.))+size*68.;
+  gl_PointSize=scale*size*(1.18+q.z*.0019+2.35*blur);
+  alpha=(.52+.45*size*.21)*(.88+.12*sin(spin*1.5))*(1.-.48*blur);
+}`,
+  `in float alpha,blur,spin;
+void main(){
+  vec2 q=gl_PointCoord-.5;
+  float d=length(q);
+  float arms=pow(.5+.5*cos(atan(q.y,q.x)*6.+spin),5.);
+  float star=1.-smoothstep(.09,.26+arms*.22,d);
+  float s=mix(star,exp(-17.*d*d),blur);
+  outC=vec4(vec3(.91,.965,1.),s*alpha);
+}`,
+);
+const flakes = 1490;
+const snowData = new Float32Array(flakes * 4), snowBuffer = buffer(snowData, [3, 1]);
+const resting = new Float32Array(flakes);
+function reset(i, init) {
+  const a = r() * T, d = sqrt(r()) * 368, h = sqrt(394 ** 2 - d * d), x = d * C(a), z = d * S(a);
+  const low = max(-h, floorHeight(x, z) + 2);
+  snowData.set([x, init ? h - r() * (h - low) : h, z, .95 + 3.32 * r() ** 1.8], i);
+  resting[i / 4] = 0;
+}
+for (let i = 0; i < snowData.length; i += 4) reset(i, true);
+let shake = 0, auto = false, drag = null, speed = 0;
+function update(dt) {
+  const p = snowData;
+  for (let i = 0; i < p.length; i += 4) {
+    const k = i / 4, x = p[i], z = p[i + 2], y = p[i + 1];
+    if (resting[k] > 0 && shake < .055) {
+      resting[k] -= dt;
+      if (resting[k] <= 0) reset(i, false);
+      continue;
+    }
+    resting[k] = 0;
+    const a = dt * shake * (.4 + i % 9 * .16);
+    const wind = 5.4 * S(t * .66 + y * .013) + 3.8 * C(t * 1.1 + z * .03);
+    p[i] = x * C(a) + z * S(a) + dt * (wind + (6 + shake * 69) * S(i + t));
+    p[i + 2] = z * C(a) - x * S(a) + dt * 7 * C(i + t);
+    p[i + 1] += dt * (shake * (174 + i % 241) - 10 - p[i + 3] * 9);
+    const d = hypot(p[i], p[i + 1], p[i + 2]);
+    if (d > 397 || p[i + 1] < -228) {
+      if (shake > .14 && p[i + 1] > 0) {
+        for (let j = 0; j < 3; j++) p[i + j] *= 390 / d;
+      } else reset(i, false);
+    } else if (p[i + 1] <= y) {
+      const surface = floorHeight(p[i], p[i + 2]) + 1;
+      if (surface >= p[i + 1] && surface < y + 3) {
+        p[i + 1] = surface;
+        resting[k] = .35 + 1.55 * r();
+      }
+    }
+  }
+}
+
+// main
+const pointers = new Map();
+let tap, pinch, previous, orbitPhase = 0, orbitOffset = 0, capture = false;
+function beginDrag(x, y, travel = 0) {
+  drag = { x, y, yaw, tilt, lastX: x, lastTime: performance.now(), travel };
+  speed = 0;
+}
+function fingerDistance() {
+  const [p, q] = pointers.values();
+  return max(2, hypot(p.x - q.x, p.y - q.y));
+}
+$("scene").onpointerdown = (e) => {
+  if (e.button !== 0) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  $("scene").setPointerCapture(e.pointerId);
+  if (pointers.size === 1) beginDrag(e.clientX, e.clientY);
+  else {
+    auto = false;
+    pinch = { distance: fingerDistance(), zoom };
+    clearTimeout(tap);
+  }
+};
+onpointermove = (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size > 1) {
+    zoom = max(.75, min(1.85, pinch.zoom * fingerDistance() / pinch.distance));
+    resize();
+    return;
+  }
+  if (!drag) return;
+  const ratio = PI / (820 * scale * innerWidth / canvas.width), now = performance.now();
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.travel = max(drag.travel, hypot(dx, dy));
+  if (drag.travel > 4) auto = false;
+  yaw = drag.yaw + dx * ratio;
+  tilt = max(.032, min(.37, drag.tilt + dy * ratio * .21));
+  speed = max(
+    -2.8,
+    min(2.8, (e.clientX - drag.lastX) * ratio * 1000 / max(10, now - drag.lastTime)),
+  );
+  drag.lastX = e.clientX;
+  drag.lastTime = now;
+};
+onpointerup = onpointercancel = (e) => {
+  if (!pointers.delete(e.pointerId)) return;
+  if (pointers.size === 1) {
+    const p = pointers.values().next().value;
+    beginDrag(p.x, p.y, 6);
+    pinch = null;
+  } else if (pointers.size === 0 && drag) {
+    if (e.type === "pointercancel") speed = 0;
+    else if (drag.travel < 5) {
+      speed = 0;
+      clearTimeout(tap);
+      tap = setTimeout(() => shake = 1, 240);
+    } else if (performance.now() - drag.lastTime > 80) speed = 0;
+    drag = null;
+  }
+};
+function orbit() {
+  clearTimeout(tap);
+  auto = !auto;
+  speed = 0;
+}
+ondblclick = orbit;
+onkeydown = (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "ArrowLeft") yaw -= PI / 12;
+  if (e.key === "ArrowRight") yaw += PI / 12;
+  if (e.key === " ") shake = 1;
+  if (e.key === "Home") {
+    clearTimeout(tap);
+    yaw = startYaw;
+    speed = 0;
+    auto = false;
+    tilt = startTilt;
+    zoom = 1;
+    resize();
+  }
+  if (e.key === "Enter" && !e.repeat) orbit();
+  if (e.code === "KeyP" && !e.repeat) capture = true;
+};
+if (location.hash) yaw = (Number(location.hash.slice(1)) || 0) * PI / 180;
+function saveFrame() {
+  capture = false;
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "AlpineNocturne.png";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }, "image/png");
+}
+
+function render(ms) {
+  let dt = previous === undefined ? 0 : min(.1, (ms - previous) * .001);
+  previous = ms;
+  t += dt;
+  if (!drag && auto) {
+    orbitPhase += dt * .31;
+    const offset = .034 * Math.sin(orbitPhase);
+    tilt = min(.37, max(.032, tilt + offset - orbitOffset));
+    orbitOffset = offset;
+  }
+  if (!drag) {
+    yaw = (yaw + dt * (auto ? .127 : speed)) % T;
+    speed *= Math.exp(-5 * dt);
+  }
+  update(dt);
+  shake *= Math.exp(-1.33 * dt);
+  beginFrame();
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(null);
+  sky();
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  bokeh();
+  garlandBuffer();
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, garlands.length / 6);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.enable(gl.DEPTH_TEST);
+  mesh();
+  geom();
+  gl.drawElements(gl.TRIANGLES, glassStart, gl.UNSIGNED_INT, 0);
+  gl.enable(gl.BLEND);
+  gl.depthMask(false);
+  gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+  lamp();
+  lightBuffer();
+  gl.drawArrays(gl.POINTS, 0, lights.length / 6);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  smoke();
+  smokeBuffer();
+  gl.drawArrays(gl.POINTS, 0, plumes.length / 4);
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+  snowPoints();
+  snowBuffer(snowData);
+  gl.drawArrays(gl.POINTS, 0, snowData.length / 4);
+
+  finishFrame();
+  if (capture) saveFrame();
+  gl.depthMask(true);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script></html>
