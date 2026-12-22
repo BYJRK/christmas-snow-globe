@@ -2,14 +2,32 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="冬夜 · Alpine Nocturne：用原生 WebGL 2 绘制的交互式圣诞水晶球，支持环视、扬雪、缩放与昼夜切换。">
+<meta name="theme-color" content="#041216">
+<meta property="og:type" content="website">
+<meta property="og:title" content="冬夜 · Alpine Nocturne">
+<meta property="og:description" content="用原生 WebGL 2 绘制的交互式圣诞水晶球，支持环视、扬雪、缩放与昼夜切换。">
 <title>冬夜 · Alpine Nocturne</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Ccircle cx='16' cy='13.5' r='11'/%3E%3C/clipPath%3E%3CradialGradient id='g' cx='38%25' cy='28%25' r='72%25'%3E%3Cstop offset='0%25' stop-color='%231d4666'/%3E%3Cstop offset='100%25' stop-color='%23071622'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='13.5' r='11.5' fill='url(%23g)' stroke='%23ffe7bb' stroke-opacity='.75' stroke-width='1.2'/%3E%3Cg clip-path='url(%23c)'%3E%3Cpath d='M4 21q6-2.5 12-.5t12-.5v6H4z' fill='%23eef6ff'/%3E%3Cpath d='M16 9l-3.8 5.2h1.6L11.2 19h9.6l-2.6-4.8h1.6z' fill='%2321784e'/%3E%3Ccircle cx='16' cy='7.6' r='1.4' fill='%23ffdf73'/%3E%3Ccircle cx='10.2' cy='11.2' r='1' fill='%23fff' opacity='.9'/%3E%3Ccircle cx='21.8' cy='10.5' r='.9' fill='%23fff' opacity='.85'/%3E%3Ccircle cx='21.5' cy='16' r='.8' fill='%23fff' opacity='.8'/%3E%3Ccircle cx='10.5' cy='16.2' r='.75' fill='%23fff' opacity='.75'/%3E%3C/g%3E%3Cpath d='M8.5 9.8a8.5 8.5 0 0 1 4.8-4.5' fill='none' stroke='%23fff' stroke-width='1.4' stroke-linecap='round' opacity='.55'/%3E%3Cpath d='M9.2 24.8h13.6l1.7 4.4H7.5z' fill='%238e152b'/%3E%3Crect x='8.4' y='23.4' width='15.2' height='2' rx='1' fill='%23e8be63'/%3E%3Crect x='6.5' y='28.6' width='19' height='2.2' rx='1.1' fill='%23e8be63'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-<main id="scene"><canvas id="world" aria-label="可环视的雪山小屋圣诞水晶球"></canvas><p id="status" role="status">正在布置雪景…</p><footer>拖动环视　·　轻触扬雪　·　双击自动旋转<span>　·　D 切换昼夜　·　P 保存画面</span></footer>
-<button id="daylight" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g><path class="moon" d="M19.8 14.6A8.3 8.3 0 0 1 9.4 4.2a8.3 8.3 0 1 0 10.4 10.4z"/></svg></button></main>
+<main id="scene"><canvas id="world" aria-label="可环视的雪山小屋圣诞水晶球"></canvas><p id="status" role="status">正在布置雪景…</p><noscript><style>#status{display:none}</style><p class="noscript">请启用 JavaScript 以显示雪景</p></noscript>
+<div class="controls">
+<button id="daylight" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g><path class="moon" d="M19.8 14.6A8.3 8.3 0 0 1 9.4 4.2a8.3 8.3 0 1 0 10.4 10.4z"/></svg></button>
+<button id="help" type="button" aria-label="操作说明" aria-expanded="false" aria-controls="tips" title="操作说明（?）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8.2a3.5 3.5 0 1 1 6.5 2.05c-.8 1.35-3 1.85-3 4.05"/><circle cx="12" cy="18.3" r=".9" class="dot"/></svg></button>
+</div>
+<aside id="tips" aria-label="操作说明" aria-hidden="true"><dl>
+<div><dt>环视</dt><dd>拖动<span class="kbd"> / ← →</span></dd></div>
+<div><dt>扬雪</dt><dd>轻触<span class="kbd"> / 空格</span></dd></div>
+<div><dt>自动旋转</dt><dd>双击<span class="kbd"> / 回车</span></dd></div>
+<div><dt>缩放</dt><dd><span class="kbd">滚轮 / </span>双指</dd></div>
+<div class="kbd"><dt>复位视角</dt><dd>Home</dd></div>
+<div class="kbd"><dt>切换昼夜</dt><dd>D</dd></div>
+<div class="kbd"><dt>保存画面</dt><dd>P</dd></div>
+</dl></aside>
+</main>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

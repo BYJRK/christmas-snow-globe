@@ -2,6 +2,7 @@ import { $, canvas, resize } from "./core/canvas.js";
 import { hypot, max, min, PI } from "./core/math.js";
 import { startTilt, startYaw, state } from "./core/state.js";
 import { toggleDaylight } from "./daylight.js";
+import { closeHelp, toggleHelp } from "./help.js";
 
 const pointers = new Map();
 // A second tap within this time is a double tap; a single tap acts once it has passed.
@@ -29,6 +30,7 @@ function fingerDistance() {
 }
 $("scene").onpointerdown = (e) => {
   if (e.button !== 0) return;
+  if (closeHelp()) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   $("scene").setPointerCapture(e.pointerId);
   doubleTap = pointers.size === 1 && tapTimer !== 0;
@@ -111,5 +113,7 @@ window.onkeydown = (e) => {
   if (e.key === "Enter" && !e.repeat) orbit();
   if (e.code === "KeyD" && !e.repeat) toggleDaylight();
   if (e.code === "KeyP" && !e.repeat) state.capture = true;
+  if (e.key === "?" && !e.repeat) toggleHelp();
+  if (e.key === "Escape") closeHelp();
 };
 if (location.hash) state.yaw = (Number(location.hash.slice(1)) || 0) * PI / 180;

@@ -19,8 +19,8 @@ main:active {
 
 canvas {
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   transition: opacity .6s;
 }
@@ -29,7 +29,8 @@ canvas {
   opacity: 1;
 }
 
-#status {
+#status,
+.noscript {
   position: absolute;
   inset: 0;
   margin: auto;
@@ -46,27 +47,15 @@ canvas {
   opacity: 0;
 }
 
-footer {
+.controls {
   position: absolute;
-  bottom: 2.4%;
-  width: 100%;
-  text-align: center;
-  color: #ffe7bb;
-  font: 13px system-ui;
-  letter-spacing: 2px;
-  text-shadow: 0 1px 6px #000;
-  pointer-events: none;
-  opacity: 0;
+  top: calc(20px + env(safe-area-inset-top));
+  right: calc(20px + env(safe-area-inset-right));
+  display: flex;
+  gap: 10px;
 }
 
-.ready footer {
-  animation: fade 8s forwards;
-}
-
-#daylight {
-  position: absolute;
-  top: 20px;
-  right: 20px;
+.controls button {
   width: 44px;
   height: 44px;
   padding: 11px;
@@ -77,26 +66,31 @@ footer {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .6s, background .3s;
+  transition: opacity .6s, background .3s, border-color .3s;
 }
 
-.ready #daylight {
+.ready .controls button {
   opacity: .8;
   pointer-events: auto;
 }
 
-.ready #daylight:hover,
-.ready #daylight:focus-visible {
+.ready .controls button:hover,
+.ready .controls button:focus-visible,
+.ready .controls button.active {
   opacity: 1;
   background: #0a1a24a6;
 }
 
-#daylight:focus-visible {
+.ready .controls button.active {
+  border-color: #ffe7bb80;
+}
+
+.controls button:focus-visible {
   outline: 2px solid #ffe7bb;
   outline-offset: 3px;
 }
 
-#daylight svg {
+.controls button svg {
   display: block;
   fill: none;
   stroke: currentColor;
@@ -105,29 +99,73 @@ footer {
   stroke-linejoin: round;
 }
 
+.controls button svg .dot {
+  fill: currentColor;
+  stroke: none;
+}
+
 .day .sun,
 main:not(.day) .moon {
   display: none;
 }
 
-@keyframes fade {
-  0%,
-  60% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-  }
+#tips {
+  position: absolute;
+  top: calc(74px + env(safe-area-inset-top));
+  right: calc(20px + env(safe-area-inset-right));
+  max-width: calc(100vw - 40px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  box-sizing: border-box;
+  padding: 14px 18px;
+  border: 1px solid #ffe7bb38;
+  border-radius: 14px;
+  background: #0a1a24cc;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 30px #00000059;
+  color: #ffe7bb;
+  font: 13px/1.6 system-ui;
+  letter-spacing: 1px;
+  cursor: default;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scale(.98);
+  transform-origin: top right;
+  transition: opacity .22s ease, transform .22s ease, visibility 0s linear .22s;
 }
 
-@media (max-width: 600px) {
-  footer {
-    font-size: 11px;
-    letter-spacing: 1px;
-  }
+.ready #tips.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition: opacity .22s ease, transform .22s ease, visibility 0s;
+}
 
-  footer span {
+#tips dl {
+  margin: 0;
+  display: grid;
+  gap: 7px;
+}
+
+#tips dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+}
+
+#tips dt {
+  color: #ffe7bbbf;
+}
+
+#tips dd {
+  margin: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  #tips .kbd {
     display: none;
   }
 }
