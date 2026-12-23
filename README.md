@@ -12,6 +12,7 @@
 | 滚轮 / 双指 | 缩放视角 |
 | `Home` | 复位视角 |
 | `D` / 右上角按钮 | 切换白天与夜晚 |
+| `M` / 右上角按钮 | 开关背景音乐 |
 | `P` | 保存当前画面为 PNG |
 | `?` / 右上角按钮 | 查看操作说明 |
 
@@ -23,8 +24,9 @@
 
 ```sh
 npm install
-npm run dev    # 本地预览（http://localhost:8090）
-npm run build  # 检查代码并构建到 dist/index.html
+npm run dev     # 本地预览（http://localhost:8090）
+npm run build   # 检查代码并构建到 dist/
+npm run preview # 预览构建产物（http://localhost:8091）
 ```
 
-构建产物 `dist/index.html` 为单个独立文件，可直接双击离线打开，也可直接部署到 Cloudflare Pages 等静态托管平台（构建命令 `npm run build`，输出目录 `dist`）。
+构建产物输出在 `dist/` 目录，可直接部署到 Cloudflare Pages 等静态托管平台（构建命令 `npm run build`，输出目录 `dist`）。

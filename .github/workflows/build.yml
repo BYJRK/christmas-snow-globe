@@ -36,5 +36,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: christmas-snow-globe
-          path: dist/index.html
+          path: dist/
           if-no-files-found: error

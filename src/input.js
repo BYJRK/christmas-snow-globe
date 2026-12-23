@@ -3,6 +3,7 @@ import { hypot, max, min, PI } from "./core/math.js";
 import { startTilt, startYaw, state } from "./core/state.js";
 import { toggleDaylight } from "./daylight.js";
 import { closeHelp, toggleHelp } from "./help.js";
+import { toggleMusic } from "./music.js";
 
 const pointers = new Map();
 // A second tap within this time is a double tap; a single tap acts once it has passed.
@@ -112,6 +113,7 @@ window.onkeydown = (e) => {
   }
   if (e.key === "Enter" && !e.repeat) orbit();
   if (e.code === "KeyD" && !e.repeat) toggleDaylight();
+  if (e.code === "KeyM" && !e.repeat) toggleMusic();
   if (e.code === "KeyP" && !e.repeat) state.capture = true;
   if (e.key === "?" && !e.repeat) toggleHelp();
   if (e.key === "Escape") closeHelp();

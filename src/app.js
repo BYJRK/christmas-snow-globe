@@ -5,6 +5,7 @@ import { state } from "./core/state.js";
 import { hideStatus } from "./core/status.js";
 import { updateDaylight } from "./daylight.js";
 import "./input.js";
+import { startMusic, updateMusic } from "./music.js";
 import { bokeh, garlandBuffer, garlands, sky } from "./render/atmosphere.js";
 import { updateBackdrop } from "./render/backdrop.js";
 import { drawFlames, updateFire } from "./render/fire.js";
@@ -62,6 +63,7 @@ function render(ms) {
     state.speed *= Math.exp(-5 * dt);
   }
   updateDaylight(dt);
+  updateMusic(dt);
   updateFire();
   update(dt);
   state.shake *= Math.exp(-1.33 * dt);
@@ -110,5 +112,6 @@ export async function start() {
   requestAnimationFrame((ms) => {
     render(ms);
     hideStatus();
+    startMusic();
   });
 }

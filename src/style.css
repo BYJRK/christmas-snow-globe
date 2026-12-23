@@ -105,7 +105,9 @@ canvas {
 }
 
 .day .sun,
-main:not(.day) .moon {
+main:not(.day) .moon,
+#music.playing .muted,
+#music:not(.playing) .waves {
   display: none;
 }
 
